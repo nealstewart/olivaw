@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#c8cbd1" />
+  <title>ROBOTVOICE — Digitakt II Speech Wavetable Tracker</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 3-ZONE PERSISTENT HARDWARE TOPBAR: [NAV] · [AUDITION & TRANSPORT] · [DT2 EXPORT] -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-led"></span>
+          <h1>ROBOTVOICE</h1>
+        </div>
+
+        <div class="tab-group" role="tablist" aria-label="Studio Pages">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="speech">
+            01:SPEECH
+          </button>
+          <button id="tab-btn-embed" class="tab-btn tab-neural-hint" type="button" role="tab" aria-selected="false" data-tab="embed" title="256-D Neural Voice Embedding Lab">
+            02:VOICE LAB
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="wt">
+            03:WAVETABLE
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="mod">
+            04:SYNTH/LFO
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="seq">
+            05:PATTERN
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="topbar-zone audition-zone" aria-label="Audition & Pattern Transport">
+          <button id="btn-top-pitch" class="btn btn-pitch-pill" type="button" title="Active audition pitch (click to open Piano Note Picker, or press Z–M / Q–P)">
+            C-2
+          </button>
+          <button id="btn-top-raw" class="btn btn-ghost" type="button" disabled title="Play raw Stage-2 speech sample (before wavetable extraction)">
+            ▶ RAW
+          </button>
+          <button id="btn-trig" class="btn btn-accent" type="button" title="Trigger Stage-4 wavetable synth one-shot (Spacebar)">
+            ▶ SPEAK
+          </button>
+          <span class="topbar-sep"></span>
+          <button id="btn-play" class="btn btn-play" type="button">▶ PLAY</button>
+          <label class="bpm-box">
+            BPM
+            <input id="ctl-bpm" type="number" min="40" max="220" value="118" />
+          </label>
+        </div>
+
+        <div class="topbar-zone export-zone" aria-label="Digitakt II Hardware Handoff">
+          <button id="btn-patch-card" class="btn btn-ghost" type="button" title="Show Digitakt II hardware setup guide">DT2 PATCH</button>
+          <span id="export-spec-badge" class="export-spec-badge" title="Geometry baked into exported .WAV">64×734 · C-2</span>
+          <button id="btn-download" class="btn btn-primary" type="button" title="Export 48 kHz 16-bit mono Digitakt II wavetable (.WAV)">SAVE .WAV</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- COLLAPSIBLE DIGITAKT II HARDWARE PATCH CARD -->
+    <section id="patch-card" class="patch-card hidden">
+      <div class="patch-card-header">
+        <strong>DIGITAKT II HARDWARE PATCH SETTINGS</strong>
+        <span id="patch-file-meta" class="mono-dim">48 kHz · 16-bit Mono PCM · Browser Filter/ADSR/LFOs are preview-only</span>
+      </div>
+      <div id="patch-card-grid" class="patch-card-grid"></div>
+    </section>
+
+    <!-- FULL-SCREEN PAGE STAGE -->
+    <main class="page-stage">
+      <!-- TAB 1: SPEECH & SAMPLE STUDIO (STAGE 1/2 — SOURCE, UTTERANCE & RAW SPEECH SAMPLE) -->
+      <section class="panel tab-pane page-voice active" data-pane="speech">
+        <div class="voice-gen-box source-stage-box">
+          <div class="stage-box-head">
+            <span class="stage-tag">SPEECH SOURCE &amp; SAMPLE GENERATOR</span>
+            <span id="source-dirty-pill" class="dirty-pill hidden">UNRENDERED CHANGES</span>
+            <span id="neural-status" class="neural-status">SYNTH DSP · LIVE</span>
+          </div>
+
+          <div class="phrase-row">
+            <div class="field engine-field">
+              <label>SOURCE</label>
+              <div class="engine-toggle" role="group" aria-label="Speech Source">
+                <button class="btn engine-btn active" type="button" data-engine="synth">SYNTH</button>
+                <button class="btn engine-btn" type="button" data-engine="neural">NEURAL</button>
+                <button class="btn engine-btn" type="button" data-engine="file">FILE</button>
+              </div>
+            </div>
+
+            <div class="field grow not-file-only">
+              <label for="phrase-input">SPEECH TEXT</label>
+              <input id="phrase-input" type="text" value="robot voice" placeholder="Type words to speak..." autocomplete="off" />
+            </div>
+
+            <div class="field algo-field synth-only">
+              <label for="algo-select">SYNTH ALGORITHM</label>
+              <select id="algo-select"></select>
+            </div>
+
+            <div class="field algo-field neural-only hidden">
+              <label for="neural-voice">VOICE (STOCK / LAB)</label>
+              <select id="neural-voice"></select>
+            </div>
+
+            <div class="field dialect-field neural-only hidden">
+              <label for="neural-dialect">DIALECT / R-MODE</label>
+              <select id="neural-dialect" title="Phonemizer Dialect &amp; IPA R-Articulation (US, UK, Scottish Tap/Roll, French Uvular)"></select>
+            </div>
+
+            <div class="field speed-field neural-only hidden">
+              <label for="ctl-voice-speed">SPEED</label>
+              <input id="ctl-voice-speed" type="number" min="0.6" max="1.6" step="0.05" value="1.00" title="Kokoro utterance speed (0.6x – 1.6x)" />
+            </div>
+
+            <div class="field model-field neural-only hidden">
+              <label for="neural-model">RUNTIME / MODEL</label>
+              <select id="neural-model" title="Local Python ONNX or Browser WASM Precision"></select>
+            </div>
+          </div>
+
+          <!-- SYNTH PHONEME ROW (STAGE 1/2 SYNTH ONLY) -->
+          <div class="phoneme-row synth-only">
+            <label for="phoneme-input">PHONEMES</label>
+            <div class="phoneme-ac-wrap">
+              <input
+                id="phoneme-input"
+                class="mono-input"
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="phoneme-ac-list"
+                placeholder="Type ARPAbet phonemes (e.g. R OW B AA T)..."
+              />
+              <ul id="phoneme-ac-list" class="phoneme-ac-list hidden" role="listbox" aria-label="Available phonemes"></ul>
+            </div>
+            <button id="btn-reset-phonemes" class="btn btn-xs btn-ghost" type="button">AUTO G2P</button>
+          </div>
+
+          <!-- NEURAL & FILE SAMPLE BANK STRIP (STAGE 2 ASYNC / BANKED SAMPLES) -->
+          <div class="neural-bar sample-source-only hidden">
+            <button id="btn-neural-gen" class="btn btn-primary neural-only" type="button">⚡ GENERATE SAMPLE</button>
+            <span id="neural-time" class="gen-time-badge neural-only" title="Last / active neural generation time">⏱ —</span>
+
+            <label class="btn btn-accent file-btn" title="Load a WAV/MP3 into the Sample Bank for Digitakt II wavetable extraction">
+              ↑ LOAD AUDIO FILE
+              <input id="neural-file-input" type="file" accept="audio/*" hidden />
+            </label>
+
+            <div class="wav-bank-group" title="Cached speech samples & uploaded files (synced across tabs)">
+              <span class="wav-bank-tag">SAMPLE</span>
+              <select id="neural-wav-select" class="wav-bank-select">
+                <option value="">NO SAMPLES YET</option>
+              </select>
+            </div>
+
+            <button id="btn-neural-raw" class="btn btn-ghost" type="button" disabled title="Play raw Stage-2 sample directly">▶ PLAY RAW SAMPLE</button>
+
+            <div id="neural-progress-wrap" class="gen-progress-wrap neural-only" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="gen-progress-track">
+                <div id="neural-progress-fill" class="gen-progress-fill"></div>
+              </div>
+              <span id="neural-progress-pct" class="gen-progress-pct">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="speech-monitor-wrap">
+          <div class="viz-header">
+            <span id="raw-monitor-title">UTTERANCE &amp; PHONEME TIMELINE · <span class="mono-dim">CLICK TO AUDITION</span></span>
+            <div class="speech-monitor-actions">
+              <span id="raw-monitor-meta" class="mono-dim">SYNTH DIRECT → WAVETABLE</span>
+              <button id="btn-goto-wt" class="btn btn-xs btn-accent" type="button">OPEN 03:WAVETABLE →</button>
+            </div>
+          </div>
+          <canvas id="canvas-raw-wave" class="oled-canvas raw-wave-canvas"></canvas>
+        </div>
+
+        <div class="voice-controls-footer not-file-only">
+          <div class="presets-row">
+            <span class="row-tag">UTTERANCE PRESETS</span>
+            <div id="preset-chips" class="chips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: QUALITATIVE 3D VOICE CONSTELLATION + OUT-OF-DISTRIBUTION DISTORTION LAB -->
+      <section class="panel tab-pane page-embed" data-pane="embed">
+        <div id="embed-mode-banner" class="embed-mode-banner">
+          <span>256-D KOKORO VOICE LAB IS CURRENTLY INACTIVE (SOURCE IS SET TO <strong id="embed-banner-mode">SYNTH</strong>)</span>
+          <button id="btn-activate-neural" class="btn btn-primary btn-xs" type="button">SWITCH TO NEURAL ENGINE</button>
+        </div>
+
+        <div class="embed-sticky-bar">
+          <div class="embed-toolbar">
+            <div class="embed-voices">
+              <label>SNAP TO VOICE <select id="embed-voice-a"></select></label>
+              <label>DIALECT / R-MODE <select id="embed-dialect" title="Phonemizer Dialect &amp; IPA R-Articulation (synced with 01:SPEECH)"></select></label>
+              <label class="embed-text-label">SPEECH TEXT
+                <input id="embed-phrase-input" type="text" value="robot voice" placeholder="Type words to speak..." autocomplete="off" />
+              </label>
+            </div>
+
+            <div class="embed-actions">
+              <div class="custom-voice-bank" title="Manage reusable 256-D Custom Voices (independent of text)">
+                <span class="cv-bank-tag">VOICE</span>
+                <select id="embed-custom-voice-select" class="cv-bank-select">
+                  <option value="">LIVE / UNSAVED</option>
+                </select>
+                <button id="btn-embed-save-voice" class="btn btn-xs btn-accent" type="button" title="Save current spot as a reusable Custom Voice (V1, V2…)">+ NEW</button>
+                <button id="btn-embed-update-voice" class="btn btn-xs btn-ghost" type="button" disabled title="Overwrite selected Custom Voice with current position">UPD</button>
+                <button id="btn-embed-rename-voice" class="btn btn-xs btn-ghost" type="button" disabled title="Rename selected Custom Voice">REN</button>
+                <button id="btn-embed-delete-voice" class="btn btn-xs btn-ghost" type="button" disabled title="Delete selected Custom Voice">✕</button>
+              </div>
+
+              <select id="embed-model-select" class="embed-model-select" title="Runtime / Model Precision (synced with 01:SPEECH)"></select>
+              <button id="btn-embed-gen" class="btn btn-primary" type="button">⚡ GENERATE SAMPLE</button>
+              <span id="embed-time" class="gen-time-badge" title="Last / active neural generation time">⏱ —</span>
+
+              <div class="wav-bank-group" title="Select an already-generated speech sample (synced across tabs)">
+                <span class="wav-bank-tag">SAMPLE</span>
+                <select id="embed-build-select" class="wav-bank-select">
+                  <option value="">NO SAMPLES YET</option>
+                </select>
+              </div>
+              <button id="btn-embed-raw" class="btn btn-ghost" type="button" disabled title="Play raw speech sample">▶ RAW</button>
+              <button id="btn-embed-reset" class="btn btn-ghost" type="button">RESET</button>
+            </div>
+          </div>
+
+          <div id="embed-progress-wrap" class="gen-progress-wrap embed-progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="gen-progress-track">
+              <div id="embed-progress-fill" class="gen-progress-fill"></div>
+            </div>
+            <span id="embed-progress-pct" class="gen-progress-pct">0%</span>
+          </div>
+        </div>
+
+        <!-- MULTI-2D ORTHOGRAPHIC VOICE AXIS DECK: GENDER×ACCENT + TIMBRE×PROSODY + OFF-MANIFOLD MUTATE -->
+        <div class="xy-deck-bar">
+          <div class="xy-deck-blend">
+            <span class="xy-deck-tag">5D VOICE BLEND</span>
+            <output id="val-constellation-blend" class="space3d-readout">Adam 100%</output>
+          </div>
+          <div class="xy-deck-controls">
+            <span class="xy-deck-sub">OOD RANGE</span>
+            <div class="btn-seg-group" role="group" aria-label="Out-of-Distribution Arena Range">
+              <button class="btn btn-xs range-btn" type="button" data-range="1.25" title="Zoom into 1.0x Normal Human Hull">1.2×</button>
+              <button class="btn btn-xs range-btn active" type="button" data-range="2.6" title="Show 2.6x Out-of-Distribution Distortion Arena">2.6×</button>
+              <button class="btn btn-xs range-btn" type="button" data-range="4.2" title="Extreme 4.2x Vocal Distortion Frontier">4.2×</button>
+            </div>
+            <label class="toggle-inline world-toggle" title="Include 26 World Accent voice embeddings (FR, IT, ES, PT, HI, JP, ZH)">
+              <input id="ctl-world-voices" type="checkbox" />
+              <span>+WORLD (54)</span>
+            </label>
+            <span class="xy-deck-hint">SHIFT-DRAG: LOCK AXIS · DBL-CLK: SAVE V#</span>
+          </div>
+        </div>
+
+        <div class="xy-axes-grid">
+          <div class="space3d-card xy-plane-card">
+            <div class="space3d-head">
+              <div class="space3d-title-group">
+                <span class="space3d-title">01 · GENDER × ACCENT</span>
+                <output id="val-xy-identity" class="space3d-readout">GEN -0.92 · ACC -0.31</output>
+              </div>
+              <div class="space3d-controls">
+                <button id="btn-center-identity" class="btn btn-xs btn-ghost" type="button" title="Center Gender &amp; Accent to neutral (0.00, 0.00)">CTR</button>
+              </div>
+            </div>
+            <div class="xy2d-canvas-wrap">
+              <canvas id="canvas-xy-identity" class="oled-canvas xy2d-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="space3d-card xy-plane-card">
+            <div class="space3d-head">
+              <div class="space3d-title-group">
+                <span id="title-xy-character" class="space3d-title">02 · TIMBRE × PROS</span>
+                <output id="val-xy-character" class="space3d-readout">BRT -0.13 · EXP +0.04</output>
+              </div>
+              <div class="space3d-controls">
+                <div class="btn-seg-group" role="group" aria-label="Pad 02 Y-Axis Trait">
+                  <button class="btn btn-xs char-y-btn active" type="button" data-y="energy" title="Y-Axis = Prosodic Expressiveness (Calm <-> Expressive)">PROS</button>
+                  <button class="btn btn-xs char-y-btn" type="button" data-y="rhotic" title="Y-Axis = Acoustic Rhoticity / F3 Retroflex Curl (2340 Hz Open <-> 1818 Hz Rhotic)">F3 RHO</button>
+                </div>
+                <button id="btn-center-character" class="btn btn-xs btn-ghost" type="button" title="Center active Pad 02 axes to neutral (0.00, 0.00)">CTR</button>
+              </div>
+            </div>
+            <div class="xy2d-canvas-wrap">
+              <canvas id="canvas-xy-character" class="oled-canvas xy2d-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="space3d-card mutate-card">
+            <div class="space3d-head">
+              <div class="space3d-title-group">
+                <span class="space3d-title">03 · ALIEN MUTATE</span>
+                <output id="val-orb-mutate" class="space3d-readout">0.00σ</output>
+              </div>
+              <div class="space3d-controls">
+                <button id="btn-embed-seed" class="btn btn-xs btn-ghost" type="button" title="Roll new orthogonal 256-D alien mutation plane">SEED</button>
+                <button id="btn-mutate-zero" class="btn btn-xs btn-ghost" type="button" title="Reset 2D mutation vector to (0,0)">ZERO</button>
+              </div>
+            </div>
+            <div class="xy2d-canvas-wrap">
+              <canvas id="canvas-xy-mutate" class="oled-canvas xy2d-canvas"></canvas>
+            </div>
+            <div id="sub-orb-mutate" class="orb-sub">M1 +0.00 · M2 +0.00 · OFF-MANIFOLD</div>
+          </div>
+        </div>
+
+        <div class="embed-drift-panel">
+          <div class="embed-drift-head">
+            <div class="drift-head-left">
+              <span class="drift-title">256-D DIFFERENTIAL DRIFT</span>
+              <button id="btn-drift-ref" class="drift-ref-btn" type="button" title="Toggle reference vector between Primary Anchor and Last Generated">REF: BASE</button>
+              <span id="drift-zone" class="drift-zone-pill">IN-DIST (HUMAN)</span>
+              <span id="drift-near" class="drift-near-pill" title="Closest known voice or saved Custom Voice in 256-D space">NEAR: Adam · 0°</span>
+            </div>
+            <div class="drift-metrics">
+              <span id="drift-main" class="drift-metric">Δ 0.00σ · 0.0°</span>
+              <span id="drift-split" class="drift-metric dim">T 0.00σ | P 0.00σ</span>
+              <span id="drift-prev" class="drift-metric prev" title="Distance from the last generated sample">VS PREV: —</span>
+            </div>
+          </div>
+          <div class="drift-viz-row single-spectrum">
+            <div class="drift-canvas-wrap">
+              <canvas id="canvas-embed-drift" class="oled-canvas drift-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="embed-footer">
+          <div class="vocoder-distort-box">
+            <div class="vocoder-distort-head">
+              <span class="xy-deck-tag">VOCODER CHARACTER &amp; PROSODY REGIMES</span>
+              <div class="regime-chips">
+                <button class="btn btn-xs regime-btn" type="button" data-regime="human" title="Natural 1.0x Prosody Carrier, Clean Timbre">HUMAN 1×</button>
+                <button class="btn btn-xs regime-btn" type="button" data-regime="robot" title="Zeroes Prosody Carrier (dims 128-255 = 0) for deadpan robotic tracker monotone">ROBOT MONOTONE</button>
+                <button class="btn btn-xs regime-btn" type="button" data-regime="metallic" title="Injects tail Timbre singular vectors Vt[20]-Vt[25] for voiced metallic DSP comb ringing">METALLIC DSP</button>
+                <button class="btn btn-xs regime-btn" type="button" data-regime="mumble" title="Radially overdrives Timbre (2.4x) to smear consonant boundaries into slurred mumbling">SLUR MUMBLE</button>
+                <button class="btn btn-xs regime-btn" type="button" data-regime="collapse" title="Negative Prosody Carrier (-0.30x) for time-warped prosody drawl &amp; breakdown">TIME-WARP</button>
+              </div>
+            </div>
+            <div class="vocoder-distort-sliders">
+              <div class="slider-ctrl" title="Scales Prosody half (128-255): 1.0x = Human, 0.0x = True Robotic Monotone, <0 = Time-Warp Collapse, >1.8x = Stretched Drawl">
+                <div class="slider-head"><span>PROSODY CARRIER (α)</span><output id="val-prosody-scale">1.00× HUMAN</output></div>
+                <input id="ctl-prosody-scale" type="range" min="-0.5" max="2.5" step="0.05" value="1.0" />
+              </div>
+              <div class="slider-ctrl" title="Injects high-index Timbre singular vectors (0.7*Vt[20] - 0.7*Vt[25]) for intelligible metallic comb ringing">
+                <div class="slider-head"><span>METALLIC RING (SVD)</span><output id="val-metallic-ring">0.00 CLEAN</output></div>
+                <input id="ctl-metallic-ring" type="range" min="0" max="3.6" step="0.05" value="0" />
+              </div>
+              <div class="slider-ctrl" title="Radially overdrives Timbre half (0-127) above 1.8x to blur consonant envelopes into mumbling">
+                <div class="slider-head"><span>SLUR / MUMBLE (β)</span><output id="val-slur-amount">1.00× CRISP</output></div>
+                <input id="ctl-slur-amount" type="range" min="1.0" max="2.8" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </div>
+
+          <div class="embed-sliders">
+            <div class="slider-ctrl">
+              <div class="slider-head"><span>MUTATE GAIN (σ)</span><output id="val-embed-scale">1.50σ</output></div>
+              <input id="ctl-embed-scale" type="range" min="0" max="4.0" step="0.05" value="1.5" />
+            </div>
+            <div class="slider-ctrl">
+              <div class="slider-head"><span>TIMBRE ↔ PROSODY</span><output id="val-embed-bias">BALANCED</output></div>
+              <div class="bipolar-wrap"><input id="ctl-embed-bias" type="range" min="-1" max="1" step="0.05" value="0" /></div>
+            </div>
+            <div class="slider-ctrl">
+              <div class="slider-head"><span>SPEECH SPEED</span><output id="val-embed-speed">1.00×</output></div>
+              <input id="ctl-embed-speed" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+            </div>
+            <div class="embed-toggles">
+              <label class="toggle-inline" title="OFF (default) allows Out-of-Distribution vector growth &amp; deliberate vocal distortion; ON clamps magnitude back onto the normal human sphere">
+                <input id="ctl-embed-norm" type="checkbox" />
+                <span>SPHERE CLAMP (SAFE)</span>
+              </label>
+              <span id="embed-telemetry" class="embed-telemetry">DRAG OUTSIDE 1.0× HULL OR USE REGIMES TO DISTORT</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DIGITAKT II WAVETABLE GENERATION & SCOPES (STAGE 3 — LIVE / BAKED INTO .WAV) -->
+      <section class="panel tab-pane page-wt" data-pane="wt">
+        <div class="voice-gen-box extractor-stage-box">
+          <div class="stage-box-head">
+            <span class="stage-tag">DIGITAKT II WAVETABLE GENERATOR <em class="baked-tag">LIVE · BAKED INTO .WAV</em></span>
+            <span id="wt-input-badge" class="wt-input-badge">INPUT: SYNTH · KLATT</span>
+            <span id="algo-desc" class="algo-desc-inline"></span>
+          </div>
+
+          <div class="extractor-controls-row">
+            <!-- Quick synced input selector right on 03:WAVETABLE so you can swap Samples or Synth Algos without leaving -->
+            <div class="field algo-field synth-only">
+              <label for="wt-algo-select">SYNTH ALGORITHM</label>
+              <select id="wt-algo-select"></select>
+            </div>
+
+            <div class="wav-bank-group sample-source-only hidden" title="Active speech sample feeding the wavetable extractor (synced with 01:SPEECH & 02:VOICE LAB)">
+              <span class="wav-bank-tag">SAMPLE</span>
+              <select id="wt-wav-select" class="wav-bank-select">
+                <option value="">NO SAMPLES YET</option>
+              </select>
+            </div>
+
+            <div class="field extractor-field sample-source-only hidden">
+              <label for="neural-mode">EXTRACTOR</label>
+              <select id="neural-mode" title="Pitch-Synchronous Wavetable Extraction Method (updates instantly)">
+                <option value="world" selected>WORLD (CHEAPTRICK + AP)</option>
+                <option value="tdpsola">TD-PSOLA (TRUE TIMBRE)</option>
+                <option value="sinusoidal">SINUSOIDAL PEAKS (SERUM)</option>
+                <option value="sms">SMS (SINUSOIDS + RESIDUAL)</option>
+                <option value="hnm">HNM (HARMONIC + NOISE)</option>
+                <option value="schroeder">SCHROEDER PHASE (PUNCH)</option>
+                <option value="natural">TRUE ENV (PEAK TRACK)</option>
+                <option value="spectral">LPC-14 FORMANT</option>
+              </select>
+            </div>
+
+            <div class="field spec-field">
+              <label for="format-select">DT2 FORMAT</label>
+              <select id="format-select" title="Digitakt II Machine Format">
+                <option value="64" selected>GRID · 64 SLC</option>
+                <option value="120">ONE SHOT · 120F</option>
+              </select>
+            </div>
+
+            <div class="field spec-field">
+              <label for="root-select">ROOT CYCLE</label>
+              <select id="root-select" title="Root Tuning at 48 kHz">
+                <option value="734" selected>C-2 · 734 SMP</option>
+                <option value="367">C-3 · 367 SMP</option>
+                <option value="2048">STD · 2048 SMP</option>
+              </select>
+            </div>
+
+            <div class="field cyc-field">
+              <label for="cycles-select">CYCLES</label>
+              <select id="cycles-select" title="Cycles per Digitakt II slice (2x/4x reduces consonant buzz)">
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+            </div>
+
+            <label class="toggle-inline flux-toggle sample-source-only hidden" title="Allocate more frames to consonants & fast transitions">
+              <input id="neural-flux" type="checkbox" />
+              <span>FLUX ADAPT</span>
+            </label>
+          </div>
+
+          <div class="macro-grid">
+            <div id="knob-formant" class="slider-ctrl">
+              <div class="slider-head"><span>FORMANT SHIFT</span><output id="val-formant">0 st</output></div>
+              <div class="bipolar-wrap"><input id="ctl-formant" type="range" min="-12" max="12" step="0.5" value="0" /></div>
+            </div>
+            <div id="knob-bright" class="slider-ctrl synth-only">
+              <div class="slider-head"><span>BRIGHTNESS</span><output id="val-bright">55%</output></div>
+              <input id="ctl-bright" type="range" min="0" max="1" step="0.01" value="0.55" />
+            </div>
+            <div id="knob-grit" class="slider-ctrl">
+              <div class="slider-head"><span>CONSONANT GRIT</span><output id="val-grit">50%</output></div>
+              <input id="ctl-grit" type="range" min="0" max="1" step="0.01" value="0.50" />
+            </div>
+            <div id="knob-smooth" class="slider-ctrl">
+              <div class="slider-head"><span id="lbl-smooth">COARTICULATION</span><output id="val-smooth">45%</output></div>
+              <input id="ctl-smooth" type="range" min="0" max="1" step="0.01" value="0.45" />
+            </div>
+          </div>
+        </div>
+
+        <div class="viz-grid">
+          <div class="viz-main">
+            <div class="viz-header">
+              <span>WAVETABLE MAP · <span class="mono-dim">DRAG TO SCRUB</span></span>
+              <span class="legend">
+                <i class="dot dot-f1"></i>F1
+                <i class="dot dot-f2"></i>F2
+              </span>
+            </div>
+            <canvas id="canvas-wt" class="oled-canvas wt-canvas"></canvas>
+          </div>
+
+          <div class="viz-scope">
+            <div class="viz-header">
+              <span>ACTIVE CYCLE</span>
+              <span id="scope-interp-badge" class="mono-dim">STEPPED (DT2 GRID)</span>
+            </div>
+            <canvas id="canvas-scope" class="oled-canvas scope-canvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: BROWSER AUDITION SYNTH & DUAL LFOs (STAGE 4 PREVIEW — NOT BAKED INTO .WAV) -->
+      <section class="tab-pane page-mod" data-pane="mod">
+        <div class="synth-lfo-grid">
+          <!-- COL 1: OSC & SVF FILTER -->
+          <div class="panel voice-panel">
+            <div class="panel-title">
+              <span>OSC &amp; FILTER <em class="badge-sub">PREVIEW</em></span>
+              <select id="ctl-flttype" class="mini-select" title="Browser preview SVF filter mode">
+                <option value="lp" selected>LP</option>
+                <option value="bp">BP</option>
+                <option value="hp">HP</option>
+              </select>
+            </div>
+            <div class="osc-filter-stack">
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>START FRAME</span><output id="val-pos">F00</output></div>
+                <input id="ctl-pos" type="range" min="0" max="1" step="0.005" value="0" />
+              </div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>TUNE OFFSET</span><output id="val-tune">0 st</output></div>
+                <div class="bipolar-wrap"><input id="ctl-tune" type="range" min="-24" max="24" step="1" value="0" /></div>
+              </div>
+              <div class="preview-interp-box">
+                <label class="toggle-inline" title="Browser-only cross-frame morphing (Digitakt II Grid machine steps discretely)">
+                  <input id="ctl-interp" type="checkbox" />
+                  <span>PREVIEW SMOOTH INTERP</span>
+                </label>
+              </div>
+              <div class="sub-divider"></div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>FILTER CUTOFF</span><output id="val-cutoff">14.0 kHz</output></div>
+                <input id="ctl-cutoff" type="range" min="80" max="16000" step="10" value="14000" />
+              </div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>RESONANCE</span><output id="val-reso">12%</output></div>
+                <input id="ctl-reso" type="range" min="0" max="0.9" step="0.01" value="0.12" />
+              </div>
+            </div>
+          </div>
+
+          <!-- COL 2: AMP ADSR & GATE -->
+          <div class="panel voice-panel">
+            <div class="panel-title">
+              <span>AMP ADSR &amp; GATE <em class="badge-sub">PREVIEW</em></span>
+            </div>
+            <div class="adsr-scope-wrap">
+              <canvas id="canvas-adsr" class="oled-canvas adsr-canvas"></canvas>
+            </div>
+            <div class="voice-sliders">
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>ATTACK</span><output id="val-attack">8 ms</output></div>
+                <input id="ctl-attack" type="range" min="0.001" max="1.0" step="0.005" value="0.008" />
+              </div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>DECAY</span><output id="val-decay">0.18 s</output></div>
+                <input id="ctl-decay" type="range" min="0.01" max="1.8" step="0.01" value="0.18" />
+              </div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>SUSTAIN</span><output id="val-sustain">85%</output></div>
+                <input id="ctl-sustain" type="range" min="0" max="1" step="0.01" value="0.85" />
+              </div>
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>RELEASE</span><output id="val-release">0.22 s</output></div>
+                <input id="ctl-release" type="range" min="0.01" max="2.5" step="0.01" value="0.22" />
+              </div>
+              <div class="slider-ctrl span-2">
+                <div class="slider-head"><span>ONE-SHOT GATE LEN</span><output id="val-gate">0.90 s</output></div>
+                <input id="ctl-gate" type="range" min="0.05" max="3.0" step="0.01" value="0.90" />
+              </div>
+            </div>
+          </div>
+
+          <!-- COL 3: LFO 1 (ONE-SHOT WAVETABLE SCANNER) -->
+          <div class="panel lfo-panel" data-lfo="0">
+            <div class="panel-title">
+              <span>LFO 1 <em class="badge-default">SCAN</em></span>
+              <label class="toggle-inline autofit-toggle" title="Automatically fit LFO 1 scan rate & Gate Len to generated sample duration">
+                <input id="ctl-autofit-lfo" type="checkbox" checked />
+                <span>AUTO-FIT</span>
+              </label>
+              <span id="lfo0-readout" class="lfo-out-val">0.00</span>
+            </div>
+            <div class="lfo-scope-wrap">
+              <canvas id="canvas-lfo-0" class="oled-canvas lfo-canvas"></canvas>
+            </div>
+            <div class="lfo-selects">
+              <label>MODE
+                <select id="lfo0-mode">
+                  <option value="ONE" selected>ONE (One-Shot)</option>
+                  <option value="TRIG">TRIG (Loop)</option>
+                  <option value="FREE">FREE</option>
+                  <option value="HOLD">HOLD</option>
+                </select>
+              </label>
+              <label>WAVE
+                <select id="lfo0-wave">
+                  <option value="RAMP" selected>RAMP ↑</option>
+                  <option value="EXP">EXP</option>
+                  <option value="TRI">TRI</option>
+                  <option value="SIN">SIN</option>
+                  <option value="SQR">SQR</option>
+                  <option value="RND">RND</option>
+                </select>
+              </label>
+              <label>DEST
+                <select id="lfo0-dest">
+                  <option value="POS" selected>WT POS</option>
+                  <option value="PITCH">PITCH</option>
+                  <option value="FILTER">FILTER</option>
+                  <option value="AMP">AMP</option>
+                  <option value="OFF">OFF</option>
+                </select>
+              </label>
+              <label>SYNC
+                <select id="lfo0-sync">
+                  <option value="2bar">2 BAR</option>
+                  <option value="1bar">1 BAR</option>
+                  <option value="1/2" selected>1/2</option>
+                  <option value="1/4">1/4</option>
+                  <option value="1/8">1/8</option>
+                  <option value="1/16">1/16</option>
+                  <option value="free">FREE Hz</option>
+                </select>
+              </label>
+            </div>
+            <div class="lfo-sliders">
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>DEPTH</span><output id="val-lfo0-depth">+100%</output></div>
+                <div class="bipolar-wrap"><input id="lfo0-depth" type="range" min="-1" max="1" step="0.01" value="1" /></div>
+              </div>
+              <div class="slider-ctrl hidden" id="wrap-lfo0-hz">
+                <div class="slider-head"><span>FREE RATE</span><output id="val-lfo0-hz">1.0 Hz</output></div>
+                <input id="lfo0-hz" type="range" min="0.1" max="12" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- COL 4: LFO 2 (SECONDARY MODULATOR) -->
+          <div class="panel lfo-panel" data-lfo="1">
+            <div class="panel-title">
+              <span>LFO 2 <em class="badge-sub">MOD</em></span>
+              <span id="lfo1-readout" class="lfo-out-val cyan">0.00</span>
+            </div>
+            <div class="lfo-scope-wrap">
+              <canvas id="canvas-lfo-1" class="oled-canvas lfo-canvas"></canvas>
+            </div>
+            <div class="lfo-selects">
+              <label>MODE
+                <select id="lfo1-mode">
+                  <option value="ONE">ONE (One-Shot)</option>
+                  <option value="TRIG" selected>TRIG (Loop)</option>
+                  <option value="FREE">FREE</option>
+                  <option value="HOLD">HOLD</option>
+                </select>
+              </label>
+              <label>WAVE
+                <select id="lfo1-wave">
+                  <option value="RAMP">RAMP ↑</option>
+                  <option value="EXP">EXP</option>
+                  <option value="TRI">TRI</option>
+                  <option value="SIN" selected>SIN</option>
+                  <option value="SQR">SQR</option>
+                  <option value="RND">RND</option>
+                </select>
+              </label>
+              <label>DEST
+                <select id="lfo1-dest">
+                  <option value="POS">WT POS</option>
+                  <option value="PITCH" selected>PITCH</option>
+                  <option value="FILTER">FILTER</option>
+                  <option value="AMP">AMP</option>
+                  <option value="OFF">OFF</option>
+                </select>
+              </label>
+              <label>SYNC
+                <select id="lfo1-sync">
+                  <option value="2bar">2 BAR</option>
+                  <option value="1bar">1 BAR</option>
+                  <option value="1/2">1/2</option>
+                  <option value="1/4">1/4</option>
+                  <option value="1/8" selected>1/8</option>
+                  <option value="1/16">1/16</option>
+                  <option value="free">FREE Hz</option>
+                </select>
+              </label>
+            </div>
+            <div class="lfo-sliders">
+              <div class="slider-ctrl">
+                <div class="slider-head"><span>DEPTH</span><output id="val-lfo1-depth">0%</output></div>
+                <div class="bipolar-wrap"><input id="lfo1-depth" type="range" min="-1" max="1" step="0.01" value="0" /></div>
+              </div>
+              <div class="slider-ctrl hidden" id="wrap-lfo1-hz">
+                <div class="slider-head"><span>FREE RATE</span><output id="val-lfo1-hz">5.0 Hz</output></div>
+                <input id="lfo1-hz" type="range" min="0.1" max="20" step="0.1" value="5.0" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: FULL-SCREEN ELEKTRON XY TRIG SEQUENCER -->
+      <section class="panel tab-pane page-seq" data-pane="seq">
+        <div class="seq-toolbar">
+          <div class="seq-transport">
+            <div class="len-group" role="group" aria-label="Pattern Length">
+              <button class="btn btn-xs len-btn" type="button" data-len="8">8</button>
+              <button class="btn btn-xs len-btn active" type="button" data-len="16">16</button>
+              <button class="btn btn-xs len-btn" type="button" data-len="32">32</button>
+            </div>
+            <button id="btn-seq-groove" class="btn btn-xs btn-ghost" type="button">GROOVE</button>
+            <button id="btn-seq-rand" class="btn btn-xs btn-ghost" type="button">RAND</button>
+            <button id="btn-seq-clear" class="btn btn-xs btn-ghost" type="button">CLR</button>
+          </div>
+          <div id="seq-status" class="seq-hint">
+            TAP: ON/OFF · DRAG ↕: VEL · DRAG ↔: FRAME · DBL-TAP: RESET
+          </div>
+        </div>
+
+        <div id="seq-grid" class="seq-grid"></div>
+
+        <div class="kbd-row">
+          <span class="row-tag">KEYS (Z–M: C-2 · Q–P: C-3–E-4)</span>
+          <div id="mini-kbd" class="mini-kbd"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FLOATING TOUCH NOTE PICKER POPOVER (USED BY BOTH SEQUENCER STEPS & GLOBAL TOPBAR PITCH) -->
+    <div id="note-picker-backdrop" class="note-picker-backdrop hidden" aria-hidden="true">
+      <div id="note-picker" class="note-picker" role="dialog" aria-label="Select Note">
+        <div class="note-picker-head">
+          <span id="note-picker-title">TRIG 01 · NOTE</span>
+          <div class="note-picker-oct">
+            <button id="np-oct-down" class="btn btn-xs" type="button">OCT −</button>
+            <span id="np-oct-label">C-3</span>
+            <button id="np-oct-up" class="btn btn-xs" type="button">OCT +</button>
+            <button id="np-close" class="btn btn-xs btn-ghost" type="button">✕</button>
+          </div>
+        </div>
+        <div id="note-picker-keys" class="note-picker-keys"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

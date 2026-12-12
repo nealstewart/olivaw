@@ -1,0 +1,739 @@
+{
+  "styleDim": 256,
+  "axes": [
+    {
+      "index": 0,
+      "id": "gender",
+      "neg": "Masculine",
+      "pos": "Feminine"
+    },
+    {
+      "index": 1,
+      "id": "accent",
+      "neg": "US Accent",
+      "pos": "UK Accent"
+    },
+    {
+      "index": 2,
+      "id": "weight",
+      "neg": "Deep / Dark",
+      "pos": "Bright / Airy"
+    },
+    {
+      "index": 3,
+      "id": "energy",
+      "neg": "Calm / Even",
+      "pos": "Expressive"
+    },
+    {
+      "index": 4,
+      "id": "rhotic",
+      "neg": "Non-Rhotic (Open F3)",
+      "pos": "Hyper-Rhotic (F3 Curl)"
+    }
+  ],
+  "voices": [
+    {
+      "id": "am_adam",
+      "name": "Adam",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.9173,
+        -0.3109,
+        -0.1335,
+        0.0444,
+        0.01
+      ]
+    },
+    {
+      "id": "am_michael",
+      "name": "Michael",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.9116,
+        -0.4676,
+        -0.2091,
+        -0.0471,
+        0.2418
+      ]
+    },
+    {
+      "id": "am_fenrir",
+      "name": "Fenrir",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.7081,
+        -0.5028,
+        -0.3025,
+        0.8271,
+        0.1066
+      ]
+    },
+    {
+      "id": "am_onyx",
+      "name": "Onyx",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -1.0,
+        -0.4388,
+        -0.728,
+        -0.2359,
+        0.244
+      ]
+    },
+    {
+      "id": "am_echo",
+      "name": "Echo",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.8111,
+        -0.4285,
+        -0.6819,
+        -0.1519,
+        0.2078
+      ]
+    },
+    {
+      "id": "am_eric",
+      "name": "Eric",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.8795,
+        -0.4109,
+        0.7028,
+        -0.2741,
+        0.0277
+      ]
+    },
+    {
+      "id": "am_liam",
+      "name": "Liam",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.9734,
+        -0.362,
+        0.9072,
+        -0.1447,
+        0.1118
+      ]
+    },
+    {
+      "id": "am_puck",
+      "name": "Puck",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.9704,
+        -0.4424,
+        -0.6392,
+        1.0,
+        0.1013
+      ]
+    },
+    {
+      "id": "am_santa",
+      "name": "Santa",
+      "group": "US-M",
+      "world": false,
+      "coords": [
+        -0.9274,
+        -0.3808,
+        -0.1194,
+        -0.0898,
+        -0.463
+      ]
+    },
+    {
+      "id": "af_heart",
+      "name": "Heart",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.889,
+        -0.3036,
+        -0.3082,
+        0.1581,
+        -0.189
+      ]
+    },
+    {
+      "id": "af_sarah",
+      "name": "Sarah",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.836,
+        -0.2601,
+        -0.0584,
+        -0.1138,
+        -0.0426
+      ]
+    },
+    {
+      "id": "af_bella",
+      "name": "Bella",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.7941,
+        -0.3341,
+        -0.1704,
+        0.0545,
+        -0.2969
+      ]
+    },
+    {
+      "id": "af_sky",
+      "name": "Sky",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.7571,
+        -0.3114,
+        -0.2907,
+        -0.3064,
+        1.0
+      ]
+    },
+    {
+      "id": "af_alloy",
+      "name": "Alloy",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.614,
+        -0.3099,
+        -0.4858,
+        -0.3315,
+        0.1693
+      ]
+    },
+    {
+      "id": "af_aoede",
+      "name": "Aoede",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.8783,
+        -0.4085,
+        -0.3529,
+        0.7169,
+        -0.0997
+      ]
+    },
+    {
+      "id": "af_jessica",
+      "name": "Jessica",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.8651,
+        -0.2699,
+        1.0,
+        -0.1808,
+        -0.1409
+      ]
+    },
+    {
+      "id": "af_kore",
+      "name": "Kore",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.5123,
+        -0.2624,
+        -0.3986,
+        0.8735,
+        -0.1092
+      ]
+    },
+    {
+      "id": "af_nicole",
+      "name": "Nicole",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.759,
+        -0.2549,
+        -0.3328,
+        -0.0426,
+        -0.3817
+      ]
+    },
+    {
+      "id": "af_nova",
+      "name": "Nova",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.815,
+        -0.257,
+        -0.4969,
+        -0.3545,
+        -0.0866
+      ]
+    },
+    {
+      "id": "af_river",
+      "name": "River",
+      "group": "US-F",
+      "world": false,
+      "coords": [
+        0.7662,
+        -0.2568,
+        0.9603,
+        -0.1051,
+        -0.0466
+      ]
+    },
+    {
+      "id": "bm_george",
+      "name": "George",
+      "group": "UK-M",
+      "world": false,
+      "coords": [
+        -0.8902,
+        0.7872,
+        0.9707,
+        -0.1036,
+        -0.1066
+      ]
+    },
+    {
+      "id": "bm_lewis",
+      "name": "Lewis",
+      "group": "UK-M",
+      "world": false,
+      "coords": [
+        -0.9799,
+        0.78,
+        -0.3526,
+        -0.0778,
+        0.0567
+      ]
+    },
+    {
+      "id": "bm_daniel",
+      "name": "Daniel",
+      "group": "UK-M",
+      "world": false,
+      "coords": [
+        -0.9193,
+        0.8423,
+        0.9411,
+        -0.1462,
+        0.2908
+      ]
+    },
+    {
+      "id": "bm_fable",
+      "name": "Fable",
+      "group": "UK-M",
+      "world": false,
+      "coords": [
+        -0.8245,
+        0.7754,
+        -0.9198,
+        -0.3437,
+        -0.18
+      ]
+    },
+    {
+      "id": "bf_emma",
+      "name": "Emma",
+      "group": "UK-F",
+      "world": false,
+      "coords": [
+        0.7964,
+        0.8841,
+        -0.1776,
+        -0.136,
+        -0.1949
+      ]
+    },
+    {
+      "id": "bf_alice",
+      "name": "Alice",
+      "group": "UK-F",
+      "world": false,
+      "coords": [
+        0.7803,
+        0.9337,
+        0.9028,
+        -0.1986,
+        -0.0375
+      ]
+    },
+    {
+      "id": "bf_isabella",
+      "name": "Isabella",
+      "group": "UK-F",
+      "world": false,
+      "coords": [
+        0.8542,
+        1.0,
+        -0.1786,
+        -0.0801,
+        -0.2026
+      ]
+    },
+    {
+      "id": "bf_lily",
+      "name": "Lily",
+      "group": "UK-F",
+      "world": false,
+      "coords": [
+        0.7957,
+        0.9706,
+        0.9522,
+        -0.2103,
+        0.01
+      ]
+    },
+    {
+      "id": "ef_dora",
+      "name": "Dora (ES)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.1192,
+        -0.0361,
+        -0.0492,
+        -0.0297,
+        0.1427
+      ]
+    },
+    {
+      "id": "em_alex",
+      "name": "Alex (ES)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.609,
+        0.0082,
+        -0.0921,
+        -0.0266,
+        0.1993
+      ]
+    },
+    {
+      "id": "em_santa",
+      "name": "Santa (ES)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -1.0934,
+        -0.0635,
+        -0.0227,
+        -0.0405,
+        0.0798
+      ]
+    },
+    {
+      "id": "ff_siwis",
+      "name": "Siwis (FR)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.4688,
+        0.0998,
+        -0.3279,
+        0.0904,
+        0.0427
+      ]
+    },
+    {
+      "id": "hf_alpha",
+      "name": "Alpha (HI)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.9033,
+        0.5233,
+        -0.2761,
+        -0.2177,
+        0.2571
+      ]
+    },
+    {
+      "id": "hf_beta",
+      "name": "Beta (HI)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.2493,
+        0.5778,
+        -0.2574,
+        -0.0864,
+        0.2466
+      ]
+    },
+    {
+      "id": "hm_omega",
+      "name": "Omega (HI)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.5014,
+        0.1954,
+        -0.3133,
+        -0.1623,
+        0.6368
+      ]
+    },
+    {
+      "id": "hm_psi",
+      "name": "Psi (HI)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.6692,
+        0.3308,
+        -0.3168,
+        -0.0814,
+        0.4212
+      ]
+    },
+    {
+      "id": "if_sara",
+      "name": "Sara (IT)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.3201,
+        0.0211,
+        0.0778,
+        0.1224,
+        -0.0666
+      ]
+    },
+    {
+      "id": "im_nicola",
+      "name": "Nicola (IT)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.5078,
+        -0.0126,
+        -0.0052,
+        -0.0887,
+        0.5316
+      ]
+    },
+    {
+      "id": "jf_alpha",
+      "name": "Alpha (JP)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.4662,
+        0.1027,
+        -0.1818,
+        0.0312,
+        -0.3236
+      ]
+    },
+    {
+      "id": "jf_gongitsune",
+      "name": "Gongitsune (JP)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.0426,
+        0.1282,
+        -0.1777,
+        -0.214,
+        0.0003
+      ]
+    },
+    {
+      "id": "jf_nezumi",
+      "name": "Nezumi (JP)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.1759,
+        0.2038,
+        -0.2733,
+        0.01,
+        -0.041
+      ]
+    },
+    {
+      "id": "jf_tebukuro",
+      "name": "Tebukuro (JP)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.6472,
+        -0.2686,
+        -0.2358,
+        -0.0359,
+        -0.6157
+      ]
+    },
+    {
+      "id": "jm_kumo",
+      "name": "Kumo (JP)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -1.3168,
+        -0.1837,
+        -0.2687,
+        0.0617,
+        0.3234
+      ]
+    },
+    {
+      "id": "pf_dora",
+      "name": "Dora (PT)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.1664,
+        -0.0218,
+        -0.0667,
+        0.0147,
+        -0.0027
+      ]
+    },
+    {
+      "id": "pm_alex",
+      "name": "Alex (PT)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.5735,
+        0.0309,
+        -0.0934,
+        0.0295,
+        0.0773
+      ]
+    },
+    {
+      "id": "pm_santa",
+      "name": "Santa (PT)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.9945,
+        -0.015,
+        -0.0127,
+        0.0234,
+        -0.0463
+      ]
+    },
+    {
+      "id": "zf_xiaobei",
+      "name": "Xiaobei (ZH)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.8611,
+        0.2416,
+        -0.1697,
+        -0.1527,
+        -0.3847
+      ]
+    },
+    {
+      "id": "zf_xiaoni",
+      "name": "Xiaoni (ZH)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.6861,
+        0.2345,
+        -0.1585,
+        -0.0778,
+        -0.2524
+      ]
+    },
+    {
+      "id": "zf_xiaoxiao",
+      "name": "Xiaoxiao (ZH)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        0.9729,
+        0.5852,
+        -0.1668,
+        0.0113,
+        -0.1227
+      ]
+    },
+    {
+      "id": "zf_xiaoyi",
+      "name": "Xiaoyi (ZH)",
+      "group": "WLD-F",
+      "world": true,
+      "coords": [
+        1.3777,
+        0.5686,
+        -0.2487,
+        -0.0167,
+        -0.3384
+      ]
+    },
+    {
+      "id": "zm_yunjian",
+      "name": "Yunjian (ZH)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.6197,
+        0.1808,
+        -0.2682,
+        -0.0069,
+        0.0673
+      ]
+    },
+    {
+      "id": "zm_yunxi",
+      "name": "Yunxi (ZH)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        0.2646,
+        0.3501,
+        -0.327,
+        -0.0588,
+        -0.1678
+      ]
+    },
+    {
+      "id": "zm_yunxia",
+      "name": "Yunxia (ZH)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        1.0238,
+        0.415,
+        -0.0727,
+        -0.0875,
+        -0.2455
+      ]
+    },
+    {
+      "id": "zm_yunyang",
+      "name": "Yunyang (ZH)",
+      "group": "WLD-M",
+      "world": true,
+      "coords": [
+        -0.9292,
+        0.2099,
+        -0.2652,
+        0.0241,
+        0.2219
+      ]
+    }
+  ]
+}

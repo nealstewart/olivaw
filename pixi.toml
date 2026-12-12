@@ -1,0 +1,16 @@
+[workspace]
+name = "robotvoice"
+version = "0.2.0"
+description = "Digitakt II speech wavetable generator, browser WASM neural TTS & sequencer"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
+
+[dependencies]
+python = ">=3.11,<3.14"
+numpy = ">=1.26,<3"
+
+[pypi-dependencies]
+kokoro-onnx = ">=0.4.4"
+
+[tasks]
+serve = "python server.py"

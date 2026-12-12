@@ -1,0 +1,4 @@
+.pixi/
+.models/
+__pycache__/
+*.pyc
