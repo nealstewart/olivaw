@@ -1,7 +1,5 @@
 /**
- * Pure declarative `lit-html` view functions: (state, ...) => TemplateResult.
- * User intents are encoded via `data-action` / `data-step` / `data-midi` attributes.
- * Zero manual HTML escaping or DOM manipulation.
+ * Pure declarative `lit-html` sub-views reading signals from domain stores.
  */
 
 import { html, nothing } from '../../vendor/lit-html/lit-html.js';
@@ -14,32 +12,35 @@ import {
   MODEL_OPTIONS,
   LOCAL_MODEL_OPTIONS,
 } from '../neural-wt.js';
-import { selectShowWorldVoices, trackerNoteName } from '../core/selectors.js';
+import { trackerNoteName } from '../core/selectors.js';
 
-const optionList = (list, valuePrefix = '') =>
+const optionList = (list, selectedVal = undefined, valuePrefix = '') =>
   repeat(
     list,
     (item) => valuePrefix + item.id,
-    (item) => html`<option value=${valuePrefix + item.id}>${item.label || item.name}</option>`
+    (item) => {
+      const val = valuePrefix + item.id;
+      return html`<option value=${val} .selected=${val === selectedVal}>${item.label || item.name}</option>`;
+    }
   );
 
-export const algoOptionsView = () => optionList(ALGORITHMS);
+export const algoOptionsView = (selected) => optionList(ALGORITHMS, selected);
 
-export const dialectOptionsView = () => optionList(DIALECT_OPTIONS);
+export const dialectOptionsView = (selected) => optionList(DIALECT_OPTIONS, selected);
 
-export const modelOptionsView = (includeLocal) => {
+export const modelOptionsView = (includeLocal, selected) => {
   const opts = includeLocal
     ? [MODEL_OPTIONS[0], ...LOCAL_MODEL_OPTIONS, ...MODEL_OPTIONS.slice(1)]
     : MODEL_OPTIONS;
-  return optionList(opts);
+  return optionList(opts, selected);
 };
 
-export const presetChipsView = (presets, send) =>
+export const presetChipsView = (presets, onSelectPreset) =>
   repeat(
     presets,
     (phrase) => phrase,
     (phrase) => html`
-      <button type="button" class="chip" @click=${() => send('SELECT_PRESET', phrase)}>
+      <button type="button" class="chip" @click=${() => onSelectPreset(phrase)}>
         ${phrase.toUpperCase()}
       </button>
     `
@@ -61,7 +62,7 @@ export const patchCardView = (model) => {
   );
 };
 
-export const phonemeAcView = ({ matches, index }) =>
+export const phonemeAcView = ({ matches, index }, onAccept) =>
   repeat(
     matches,
     (item) => item.sym,
@@ -70,8 +71,7 @@ export const phonemeAcView = ({ matches, index }) =>
         class="phoneme-ac-item${idx === index ? ' active' : ''}"
         role="option"
         aria-selected=${String(idx === index)}
-        data-idx=${idx}
-        data-action="ACCEPT_PHONEME"
+        @mousedown=${(e) => { e.preventDefault(); onAccept(idx); }}
       >
         <span class="phoneme-ac-left">
           <span class="phoneme-ac-sym">${item.sym}</span>
@@ -82,7 +82,7 @@ export const phonemeAcView = ({ matches, index }) =>
     `
   );
 
-export const notePickerKeysView = (octave, curMidi, send) => {
+export const notePickerKeysView = (octave, curMidi, onPickNote) => {
   const baseMidi = (octave + 1) * 12;
   const keys = Array.from({ length: 12 }, (_, sem) => baseMidi + sem);
   return repeat(
@@ -92,7 +92,7 @@ export const notePickerKeysView = (octave, curMidi, send) => {
       const name = trackerNoteName(midi);
       const cls = `np-key${name.includes('#') ? ' sharp' : ''}${curMidi === midi ? ' selected' : ''}`;
       return html`
-        <button type="button" class=${cls} @click=${() => send('PICK_NOTE', midi)}>
+        <button type="button" class=${cls} @click=${() => onPickNote(midi)}>
           ${name}
         </button>
       `;
@@ -100,13 +100,13 @@ export const notePickerKeysView = (octave, curMidi, send) => {
   );
 };
 
-export const miniKbdView = (displayKeys) =>
+export const miniKbdView = (displayKeys, heldMidi = null) =>
   repeat(
     displayKeys,
     ({ midi }) => midi,
     ({ midi, key }) => {
       const name = trackerNoteName(midi);
-      const cls = `kbd-key${name.includes('#') ? ' sharp' : ''}`;
+      const cls = `kbd-key${name.includes('#') ? ' sharp' : ''}${heldMidi === midi ? ' down' : ''}`;
       return html`
         <button
           type="button"
@@ -138,9 +138,12 @@ export const stepDisplayMetrics = (step, numFrames) => {
   };
 };
 
-export const sequencerGridView = (state) => {
-  const { patternLength, steps, currentStep } = state.seq;
-  const numFrames = state.numFrames;
+export const sequencerGridView = (seq, numFrames) => {
+  const patternLength = seq.patternLength.value;
+  const steps = seq.steps.value;
+  const currentStep = seq.currentStep.value;
+  const draggingPadIdx = seq.draggingPadIdx.value;
+  const scrubbingNoteIdx = seq.scrubbingNoteIdx.value;
   const visible = steps.slice(0, patternLength);
 
   return repeat(
@@ -154,7 +157,7 @@ export const sequencerGridView = (state) => {
         <div class=${cellCls} data-step=${i}>
           <div class="trig-well">
             <div
-              class="xy-pad${step.active ? ' active' : ''}"
+              class="xy-pad${step.active ? ' active' : ''}${draggingPadIdx === i ? ' dragging' : ''}"
               data-step=${i}
               role="button"
               tabindex="0"
@@ -178,7 +181,7 @@ export const sequencerGridView = (state) => {
           </div>
           <button
             type="button"
-            class="pad-note-btn${step.active ? '' : ' muted'}"
+            class="pad-note-btn${step.active ? '' : ' muted'}${scrubbingNoteIdx === i ? ' scrubbing' : ''}"
             data-step=${i}
             title=${`Trig ${i + 1} Note: tap to pick, drag up/down to shift semitones`}
           >${m.noteTxt}</button>
@@ -188,39 +191,51 @@ export const sequencerGridView = (state) => {
   );
 };
 
-export const speechVoiceOptionsView = (state) => {
-  const showWorld = selectShowWorldVoices(state);
+export const speechVoiceOptionsView = (speech, voiceLab) => {
+  const showWorld = voiceLab.showWorldVoices.value;
+  const customVoices = voiceLab.customVoices.value;
+  const activeCvId = voiceLab.activeCustomVoiceId.value;
+  const selected = activeCvId ? `voice:${activeCvId}` : speech.neuralVoice.value;
   return html`
-    ${state.customVoices.length > 0
-      ? html`<optgroup label="★ CUSTOM VOICES (02:VOICE LAB)">${optionList(state.customVoices.toReversed(), 'voice:')}</optgroup>`
+    ${customVoices.length > 0
+      ? html`<optgroup label="★ CUSTOM VOICES (02:VOICE LAB)">${optionList(customVoices.toReversed(), selected, 'voice:')}</optgroup>`
       : nothing}
-    <optgroup label="STOCK KOKORO VOICES (US / UK)">${optionList(NEURAL_VOICES)}</optgroup>
+    <optgroup label="STOCK KOKORO VOICES (US / UK)">${optionList(NEURAL_VOICES, selected)}</optgroup>
     ${showWorld
-      ? html`<optgroup label="WORLD ACCENT VOICES (26)">${optionList(WORLD_NEURAL_VOICES)}</optgroup>`
+      ? html`<optgroup label="WORLD ACCENT VOICES (26)">${optionList(WORLD_NEURAL_VOICES, selected)}</optgroup>`
       : nothing}
   `;
 };
 
-export const embedVoiceOptionsView = (state) => {
-  const showWorld = selectShowWorldVoices(state);
+export const embedVoiceOptionsView = (speech, voiceLab) => {
+  const showWorld = voiceLab.showWorldVoices.value;
+  const selected = speech.neuralVoice.value;
   return html`
-    <optgroup label="US / UK VOICES (28)">${optionList(NEURAL_VOICES)}</optgroup>
+    <optgroup label="US / UK VOICES (28)">${optionList(NEURAL_VOICES, selected)}</optgroup>
     ${showWorld
-      ? html`<optgroup label="WORLD ACCENT VOICES (26)">${optionList(WORLD_NEURAL_VOICES)}</optgroup>`
+      ? html`<optgroup label="WORLD ACCENT VOICES (26)">${optionList(WORLD_NEURAL_VOICES, selected)}</optgroup>`
       : nothing}
   `;
 };
 
-export const customVoiceOptionsView = (state) => html`
-  <option value="">${state.customVoices.length ? '— LIVE / UNSAVED —' : 'NO CUSTOM VOICES'}</option>
-  ${optionList(state.customVoices.toReversed())}
-`;
+export const customVoiceOptionsView = (voiceLab) => {
+  const customVoices = voiceLab.customVoices.value;
+  const active = voiceLab.activeCustomVoiceId.value || '';
+  return html`
+    <option value="" .selected=${active === ''}>${customVoices.length ? '— LIVE / UNSAVED —' : 'NO CUSTOM VOICES'}</option>
+    ${optionList(customVoices.toReversed(), active)}
+  `;
+};
 
-export const wavBankOptionsView = (state) => html`
-  <option value="">${state.wavBank.length ? '— SELECT SAMPLE —' : 'NO SAMPLES YET'}</option>
-  ${repeat(
-    state.wavBank.toReversed(),
-    (w) => w.id,
-    (w) => html`<option value=${w.id}>${w.displayLabel}</option>`
-  )}
-`;
+export const wavBankOptionsView = (samples) => {
+  const bank = samples.bank.value;
+  const active = samples.activeId.value || '';
+  return html`
+    <option value="" .selected=${active === ''}>${bank.length ? '— SELECT SAMPLE —' : 'NO SAMPLES YET'}</option>
+    ${repeat(
+      bank.toReversed(),
+      (w) => w.id,
+      (w) => html`<option value=${w.id} .selected=${w.id === active}>${w.displayLabel}</option>`
+    )}
+  `;
+};

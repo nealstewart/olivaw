@@ -1,12 +1,12 @@
 /**
- * Pure derived selectors and formatting helpers built with `pipe` and non-mutating transforms.
+ * Pure stateless formatting, pitch/voice lookup, and ARPAbet query helpers.
+ * All stateful derived projections live as `computed()` signals inside their domain stores.
  */
 
 import { PHONEMES } from '../phonemes.js';
-import { NEURAL_VOICES, WORLD_NEURAL_VOICES } from '../neural-wt.js';
+import { NEURAL_VOICES } from '../neural-wt.js';
 import { VOICE_SEMANTIC_META } from '../voice-vectors.js';
 import { midiToName } from '../audio-engine.js';
-import { buildExportFilename } from '../wav-export.js';
 import { pipe } from './fp.js';
 
 const ALL_PHONEME_ITEMS = Object.entries(PHONEMES).map(([sym, info]) => ({
@@ -34,78 +34,6 @@ export const shortVoiceName = (voiceId) => {
   const found = NEURAL_VOICES.find((v) => v.id === voiceId);
   return found ? found.label.split(' ')[0] : voiceId;
 };
-
-export const selectActiveAlgoKey = (state) => {
-  if (state.engineMode === 'file') return `file_${state.neuralMode}`;
-  return state.engineMode === 'neural' ? `neural_${state.neuralMode}` : state.algorithm;
-};
-
-export const selectNeuralSourceSig = (state) => {
-  const e = state.embed;
-  const r = (n) => Number(n || 0).toFixed(2);
-  return [
-    (state.text || '').trim().toLowerCase(),
-    state.neuralDialect,
-    r(state.neuralSpeed),
-    state.neuralVoice,
-    ...e.pos5d.map(r),
-    r(e.mutateVec.x), r(e.mutateVec.y),
-    r(e.perturbScale),
-    r(e.prosodyScale), r(e.metallicRing), r(e.slurAmount),
-    r(e.timbreProsodyBias),
-    e.normLock ? '1' : '0',
-    String(e.seed),
-  ].join('|');
-};
-
-export const selectIsNeuralDirty = (state) =>
-  state.engineMode === 'neural' &&
-  state.lastRenderedSig !== null &&
-  selectNeuralSourceSig(state) !== state.lastRenderedSig;
-
-export const selectIsEmbedModified = (state) => {
-  const e = state.embed;
-  const ext = e.semanticExtrude || {};
-  const isMulti = (e.voiceWeights?.length || 0) > 1;
-  const isMismatch = (e.voiceWeights?.[0]?.id || state.neuralVoice) !== state.neuralVoice;
-  const hasExtrude = Object.values(ext).some((v) => Math.abs(v || 0) > 0.015);
-  const hasMutate = (e.mutateVec?.mag || 0) > 0.01 && (e.perturbScale || 0) > 0.01;
-  const hasVocoderDistort =
-    Math.abs((e.prosodyScale ?? 1.0) - 1.0) > 0.02 ||
-    Math.abs(e.metallicRing || 0) > 0.02 ||
-    Math.abs((e.slurAmount ?? 1.0) - 1.0) > 0.02;
-  return isMulti || isMismatch || hasExtrude || hasMutate || hasVocoderDistort;
-};
-
-export const selectCurrentEmbedConfig = (state) => ({
-  dialect: state.neuralDialect,
-  voiceWeights: state.embed.voiceWeights,
-  semanticExtrude: state.embed.semanticExtrude,
-  mutateVec: state.embed.mutateVec,
-  perturbScale: state.embed.perturbScale,
-  prosodyScale: state.embed.prosodyScale,
-  metallicRing: state.embed.metallicRing,
-  slurAmount: state.embed.slurAmount,
-  timbreProsodyBias: state.embed.timbreProsodyBias,
-  normLock: state.embed.normLock,
-  seed: state.embed.seed,
-});
-
-export const selectShowWorldVoices = (state) =>
-  state.embed.includeWorld || WORLD_NEURAL_VOICES.some((v) => v.id === state.neuralVoice);
-
-export const selectCustomPins = (state) =>
-  state.customVoices.map((cv) => ({
-    id: cv.id,
-    label: `◆ ${cv.shortPin}`,
-    vec256: cv.vec,
-  }));
-
-export const selectLatestSampleForCustomVoice = (state, voiceId) =>
-  state.wavBank.toReversed().find((w) => w.customVoiceId === voiceId) || null;
-
-export const selectLatestSampleForStockVoice = (state, stockVoiceId) =>
-  state.wavBank.toReversed().find((w) => !w.customVoiceId && w.voiceSnap?.voiceA === stockVoiceId) || null;
 
 export const selectPhonemeMatches = (rawQuery) => {
   const q = (rawQuery || '').trim().toUpperCase();
@@ -165,46 +93,4 @@ export const formatCustomVoiceLabel = (num, snap, deltaSigma) => {
     ? ` ${ood.toFixed(1)}×OOD`
     : (deltaSigma > 0.04 ? ` Δ${deltaSigma.toFixed(2)}σ` : '');
   return `V${num} · ${parts.join('+')}${tag}`;
-};
-
-export const selectPatchCardModel = (state, currentWt) => {
-  if (!currentWt) return null;
-  const totalSamples = currentWt.data.length;
-  const durationMs = ((totalSamples / currentWt.sampleRate) * 1000).toFixed(0);
-  const rootLbl = rootLabelFor(state.frameSize);
-  const fname = buildExportFilename({
-    text: state.text,
-    algorithm: selectActiveAlgoKey(state),
-    numFrames: state.numFrames,
-    rootLabel: rootLbl,
-    cyclesPerSlice: state.cyclesPerSlice,
-  });
-  const cycNote = state.cyclesPerSlice > 1 ? ` · ${state.cyclesPerSlice}× cycles/slice` : '';
-  const cycShort = state.cyclesPerSlice > 1 ? `×${state.cyclesPerSlice}` : '';
-  const rootDash = state.frameSize === 734 ? 'C-2' : state.frameSize === 367 ? 'C-3' : 'STD';
-
-  const isOneShot = state.numFrames === 120;
-  const items = isOneShot
-    ? [
-        ['SRC MACHINE', ['ONE SHOT']],
-        ['PLAY MODE', ['FWD.L (Forward Loop)']],
-        ['START / LEN', ['STA: 0.00', 'LEN: 1.00']],
-        ['LFO 1 (SPEECH SWEEP)', ['MODE: ONE', 'WAVE: RAMP', 'DEST: STA', 'DEP: +60']],
-        ['AMP PAGE', ['ATK: 2', 'HLD: match LFO', 'DEC: 20']],
-        ['TUNING', [`${rootLbl} (${currentWt.rootHz.toFixed(1)} Hz) — plays in tune`]],
-      ]
-    : [
-        ['SRC MACHINE', ['GRID']],
-        ['GRID SLICES', ['64 SLICES', 'LEN: 1', 'LOOP: ON']],
-        ['SLICE', ['SLC: 1 (base frame)']],
-        ['LFO 1 (SPEECH SWEEP)', ['MODE: ONE', 'WAVE: RAMP', 'DEST: SLC', 'DEP: +63']],
-        ['AMP PAGE', ['ATK: 2', 'HLD: match LFO', 'DEC: 20']],
-        ['TUNING', [`${rootLbl} (${currentWt.rootHz.toFixed(1)} Hz) — plays in tune`]],
-      ];
-
-  return {
-    metaText: `${fname} · 48 kHz 16-bit Mono · ${totalSamples.toLocaleString()} smp (${durationMs} ms)${cycNote} · Filter/ADSR/LFOs are preview-only`,
-    badgeText: `${state.numFrames}×${state.frameSize}${cycShort} · ${rootDash}`,
-    items,
-  };
 };

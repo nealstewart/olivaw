@@ -1,68 +1,64 @@
 /**
- * Pure wavetable builder + reactive store/effect sync (zero event bus).
- *  - `buildWavetableForState(s)`: pure function `(state) => Wavetable | null`.
- *  - `createWavetableSync({ el, store })`: syncs `#phoneme-input` when auto-G2P updates
- *    and rebuilds wavetables immediately on discrete actions or debounced (25ms) on sliders/typing.
+ * Pure wavetable builder + reactive `effect()` synchronizer (`createWavetableSync(stores)`).
+ *
+ * - Discrete geometry/extractor/algorithm signal changes rebuild `wt.currentWt` synchronously.
+ * - Continuous macro sliders and text/phoneme edits debounce rebuilds by 25 ms.
+ * - Atomic cross-store batches that explicitly supply a cached/rendered `wt.currentWt`
+ *   (e.g. `recallWav`, `completeNeuralGen`, `completeFileImport`) suppress redundant rebuilds
+ *   during that exact synchronous flush epoch.
  */
 
-import { formatPhonemeString } from '../phonemes.js';
 import { generateSpeechWavetable } from '../speech-dsp.js';
 import { extractSpeechWavetable } from '../neural-wt.js';
+import { effect, untracked, getFlushEpoch } from '../core/signals.js';
 
-const IMMEDIATE_WT_ACTIONS = new Set([
-  'SELECT_PRESET',
-  'RESET_PHONEMES',
-  'SET_ALGORITHM',
-  'SET_FORMAT',
-  'SET_ROOT',
-  'SET_CYCLES',
-  'SET_NEURAL_MODE',
-  'SET_ADAPTIVE_FLUX',
-  'SET_ENGINE_MODE',
-]);
-
-const DEBOUNCED_WT_ACTIONS = new Set([
-  'SET_PHONEMES_TEXT',
-  'SET_MACRO',
-]);
-
-export function buildWavetableForState(s) {
-  if (s.engineMode === 'neural' || s.engineMode === 'file') {
-    if (!s.rawAudio?.pcm?.length) return null;
+export function buildWavetableForStores({ speech, samples, wt }) {
+  const mode = speech.engineMode.peek();
+  if (mode === 'neural' || mode === 'file') {
+    const raw = samples.rawAudio.peek();
+    if (!raw?.pcm?.length) return null;
     return extractSpeechWavetable({
-      pcm: s.rawAudio.pcm,
-      sr: s.rawAudio.sr,
-      numFrames: s.numFrames,
-      frameSize: s.frameSize,
-      cyclesPerSlice: s.cyclesPerSlice,
-      mode: s.neuralMode,
-      adaptiveFlux: s.adaptiveFlux,
-      consonantBoost: s.consonantGrit,
-      smoothing: s.smoothing,
-      formantShift: s.formantShift,
+      pcm: raw.pcm,
+      sr: raw.sr,
+      numFrames: wt.numFrames.peek(),
+      frameSize: wt.frameSize.peek(),
+      cyclesPerSlice: wt.cyclesPerSlice.peek(),
+      mode: wt.neuralMode.peek(),
+      adaptiveFlux: wt.adaptiveFlux.peek(),
+      consonantBoost: wt.consonantGrit.peek(),
+      smoothing: wt.smoothing.peek(),
+      formantShift: wt.formantShift.peek(),
     });
   }
 
   return generateSpeechWavetable({
-    phonemes: s.phonemes,
-    algorithm: s.algorithm,
-    numFrames: s.numFrames,
-    frameSize: s.frameSize,
-    cyclesPerSlice: s.cyclesPerSlice,
-    formantShift: s.formantShift,
-    brightness: s.brightness,
-    consonantGrit: s.consonantGrit,
-    smoothing: s.smoothing,
+    phonemes: speech.phonemes.peek(),
+    algorithm: speech.algorithm.peek(),
+    numFrames: wt.numFrames.peek(),
+    frameSize: wt.frameSize.peek(),
+    cyclesPerSlice: wt.cyclesPerSlice.peek(),
+    formantShift: wt.formantShift.peek(),
+    brightness: wt.brightness.peek(),
+    consonantGrit: wt.consonantGrit.peek(),
+    smoothing: wt.smoothing.peek(),
   });
 }
 
-export function createWavetableSync({ el, store }) {
+export function createWavetableSync(stores) {
+  const { speech, wt } = stores;
   let rebuildTimer = null;
+  let lastBuiltWt = wt.currentWt.peek();
+  let externalWtEpoch = -1;
 
   const rebuildNow = () => {
     clearTimeout(rebuildTimer);
-    const wt = buildWavetableForState(store.getState());
-    if (wt) store.dispatch({ type: 'SET_WAVETABLE', payload: wt });
+    rebuildTimer = null;
+    const nextWt = untracked(() => buildWavetableForStores(stores));
+    if (nextWt) {
+      lastBuiltWt = nextWt;
+      wt.setWavetable(nextWt);
+    }
+    return nextWt;
   };
 
   const scheduleRebuild = () => {
@@ -70,24 +66,80 @@ export function createWavetableSync({ el, store }) {
     rebuildTimer = setTimeout(rebuildNow, 25);
   };
 
-  const syncPhonemeInput = (s, prev = null) => {
-    if (!s.manualPhonemes && (!prev || s.phonemes !== prev.phonemes || prev.manualPhonemes)) {
-      const formatted = formatPhonemeString(s.phonemes);
-      if (el.phoneme && el.phoneme.value !== formatted) {
-        el.phoneme.value = formatted;
-      }
+  // Registered first so external `wt.setWavetable(...)` writes in a batch mark this flush epoch
+  let initTrack = false;
+  const disposeTrackWt = effect(() => {
+    const cur = wt.currentWt.value;
+    if (!initTrack) {
+      initTrack = true;
+      return;
     }
-  };
+    if (cur !== lastBuiltWt) {
+      lastBuiltWt = cur;
+      externalWtEpoch = getFlushEpoch();
+      clearTimeout(rebuildTimer);
+      rebuildTimer = null;
+    }
+  });
 
-  const onAction = (action, s) => {
-    const type = action?.type;
-    if (type === 'SELECT_PRESET' && s.engineMode === 'neural') return;
-    if (IMMEDIATE_WT_ACTIONS.has(type)) {
-      rebuildNow();
-    } else if (DEBOUNCED_WT_ACTIONS.has(type) || (type === 'SET_TEXT' && s.engineMode === 'synth')) {
+  const wasExternallySetThisFlush = () =>
+    externalWtEpoch === getFlushEpoch() || wt.currentWt.peek() !== lastBuiltWt;
+
+  let initDiscrete = false;
+  const disposeDiscrete = effect(() => {
+    void speech.engineMode.value;
+    void speech.algorithm.value;
+    void wt.numFrames.value;
+    void wt.frameSize.value;
+    void wt.cyclesPerSlice.value;
+    void wt.neuralMode.value;
+    void wt.adaptiveFlux.value;
+
+    if (!initDiscrete) {
+      initDiscrete = true;
+      return;
+    }
+    if (wasExternallySetThisFlush()) return;
+    rebuildNow();
+  });
+
+  let initMacros = false;
+  const disposeMacros = effect(() => {
+    void wt.formantShift.value;
+    void wt.brightness.value;
+    void wt.consonantGrit.value;
+    void wt.smoothing.value;
+
+    if (!initMacros) {
+      initMacros = true;
+      return;
+    }
+    if (wasExternallySetThisFlush()) return;
+    scheduleRebuild();
+  });
+
+  let initPhonemes = false;
+  const disposePhonemes = effect(() => {
+    void speech.phonemes.value;
+
+    if (!initPhonemes) {
+      initPhonemes = true;
+      return;
+    }
+    if (wasExternallySetThisFlush()) return;
+    if (speech.engineMode.peek() === 'synth') {
       scheduleRebuild();
     }
-  };
+  });
 
-  return { rebuildNow, syncPhonemeInput, onAction };
+  return {
+    rebuildNow,
+    dispose() {
+      clearTimeout(rebuildTimer);
+      disposeTrackWt();
+      disposeDiscrete();
+      disposeMacros();
+      disposePhonemes();
+    },
+  };
 }

@@ -1,5 +1,6 @@
 /**
- * Pure `lit-html` views for Topbar, Digitakt II Hardware Patch Card, and Floating Piano Note Picker.
+ * Declarative `lit-html` views for Topbar, Digitakt II Hardware Patch Card,
+ * and Floating Piano Note Picker.
  */
 
 import { html, nothing } from '../../vendor/lit-html/lit-html.js';
@@ -22,9 +23,14 @@ export const bipolarStyle = (val, min, max) => {
   return `--fill-start:${start.toFixed(2)}%;--fill-end:${end.toFixed(2)}%`;
 };
 
-export const topbarView = (s, derived, send) => {
-  const isNeural = s.engineMode === 'neural';
-  const badge = derived.patchModel?.badgeText || `${s.numFrames}×${s.frameSize} · C-2`;
+export const topbarView = (studio) => {
+  const { ui, samples, speech, wt, synth, seq } = studio;
+  const activeTab = ui.activeTab.value;
+  const isNeural = speech.engineMode.value === 'neural';
+  const patchModel = wt.patchModel.value;
+  const badge = patchModel?.badgeText || `${wt.numFrames.value}×${wt.frameSize.value} · C-2`;
+  const lastMidi = synth.lastMidi.value;
+  const playing = seq.playing.value;
 
   return html`
     <header class="topbar">
@@ -36,7 +42,7 @@ export const topbarView = (s, derived, send) => {
 
         <div class="tab-group" role="tablist" aria-label="Studio Pages">
           ${TABS.map((t) => {
-            const active = s.activeTab === t.id;
+            const active = activeTab === t.id;
             const cls = `tab-btn${active ? ' active' : ''}${t.isNeuralHint ? ' tab-neural-hint' : ''}${t.isNeuralHint && !isNeural ? ' tab-dimmed' : ''}`;
             return html`
               <button
@@ -47,7 +53,7 @@ export const topbarView = (s, derived, send) => {
                 aria-selected=${String(active)}
                 data-tab=${t.id}
                 title=${t.title || nothing}
-                @click=${() => send('SET_TAB', t.id)}
+                @click=${() => ui.setTab(t.id)}
               >${t.label}</button>
             `;
           })}
@@ -61,30 +67,30 @@ export const topbarView = (s, derived, send) => {
             class="btn btn-pitch-pill"
             type="button"
             title="Active audition pitch (click to open Piano Note Picker, or press Z–M / Q–P)"
-            @click=${() => send('OPEN_NOTE_PICKER', { stepIdx: 'global', midi: s.lastMidi })}
-          >${trackerNoteName(s.lastMidi)}</button>
+            @click=${() => ui.openNotePicker('global', synth.lastMidi.peek())}
+          >${trackerNoteName(lastMidi)}</button>
           <button
             id="btn-top-raw"
             class="btn btn-ghost"
             type="button"
-            ?disabled=${!s.rawAvailable}
+            ?disabled=${!samples.rawAvailable.value}
             title="Play raw Stage-2 speech sample (before wavetable extraction)"
-            @click=${() => send('FX_PLAY_RAW')}
+            @click=${() => studio.playRaw()}
           >▶ RAW</button>
           <button
             id="btn-trig"
             class="btn btn-accent"
             type="button"
             title="Trigger Stage-4 wavetable synth one-shot (Spacebar)"
-            @click=${() => send('FX_TRIG')}
+            @click=${() => studio.trig()}
           >▶ SPEAK</button>
           <span class="topbar-sep"></span>
           <button
             id="btn-play"
-            class="btn btn-play${s.seq.playing ? ' playing' : ''}"
+            class="btn btn-play${playing ? ' playing' : ''}"
             type="button"
-            @click=${() => send('FX_TOGGLE_PLAY')}
-          >${s.seq.playing ? '■ STOP' : '▶ PLAY'}</button>
+            @click=${() => studio.togglePlay()}
+          >${playing ? '■ STOP' : '▶ PLAY'}</button>
           <label class="bpm-box">
             BPM
             <input
@@ -92,8 +98,8 @@ export const topbarView = (s, derived, send) => {
               type="number"
               min="40"
               max="220"
-              .value=${String(s.seq.bpm)}
-              @change=${(e) => send('SEQ_SET_BPM', parseFloat(e.target.value) || 118)}
+              .value=${String(seq.bpm.value)}
+              @change=${(e) => seq.setBpm(parseFloat(e.target.value) || 118)}
             />
           </label>
         </div>
@@ -104,7 +110,7 @@ export const topbarView = (s, derived, send) => {
             class="btn btn-ghost"
             type="button"
             title="Show Digitakt II hardware setup guide"
-            @click=${() => send('TOGGLE_PATCH_CARD')}
+            @click=${() => ui.togglePatchCard()}
           >DT2 PATCH</button>
           <span id="export-spec-badge" class="export-spec-badge" title="Geometry baked into exported .WAV">${badge}</span>
           <button
@@ -112,29 +118,31 @@ export const topbarView = (s, derived, send) => {
             class="btn btn-primary"
             type="button"
             title="Export 48 kHz 16-bit mono Digitakt II wavetable (.WAV)"
-            @click=${() => send('FX_EXPORT_WAV')}
+            @click=${() => studio.exportWav()}
           >SAVE .WAV</button>
         </div>
       </div>
     </header>
 
-    <section id="patch-card" class="patch-card${s.patchCardOpen ? '' : ' hidden'}">
+    <section id="patch-card" class="patch-card${ui.patchCardOpen.value ? '' : ' hidden'}">
       <div class="patch-card-header">
         <strong>DIGITAKT II HARDWARE PATCH SETTINGS</strong>
         <span id="patch-file-meta" class="mono-dim">
-          ${derived.patchModel?.metaText || '48 kHz · 16-bit Mono PCM · Browser Filter/ADSR/LFOs are preview-only'}
+          ${patchModel?.metaText || '48 kHz · 16-bit Mono PCM · Browser Filter/ADSR/LFOs are preview-only'}
         </span>
       </div>
-      <div id="patch-card-grid" class="patch-card-grid">${patchCardView(derived.patchModel)}</div>
+      <div id="patch-card-grid" class="patch-card-grid">${patchCardView(patchModel)}</div>
     </section>
   `;
 };
 
-export const notePickerView = (s, send) => {
-  const { stepIdx, octave } = s.notePicker;
+export const notePickerView = (studio) => {
+  const { ui, synth, seq } = studio;
+  const { stepIdx, octave } = ui.notePicker.value;
   const isOpen = stepIdx !== -1;
   const isGlobal = stepIdx === 'global';
-  const curMidi = isOpen ? (isGlobal ? s.lastMidi : s.seq.steps[stepIdx].midi) : s.lastMidi;
+  const lastMidi = synth.lastMidi.value;
+  const curMidi = isOpen ? (isGlobal ? lastMidi : seq.steps.value[stepIdx].midi) : lastMidi;
   const title = isOpen
     ? (isGlobal
       ? `AUDITION NOTE · ${trackerNoteName(curMidi)}`
@@ -146,20 +154,20 @@ export const notePickerView = (s, send) => {
       id="note-picker-backdrop"
       class="note-picker-backdrop${isOpen ? '' : ' hidden'}"
       aria-hidden=${String(!isOpen)}
-      @click=${(e) => { if (e.target === e.currentTarget) send('CLOSE_NOTE_PICKER'); }}
+      @click=${(e) => { if (e.target === e.currentTarget) ui.closeNotePicker(); }}
     >
       <div id="note-picker" class="note-picker" role="dialog" aria-label="Select Note">
         <div class="note-picker-head">
           <span id="note-picker-title">${title}</span>
           <div class="note-picker-oct">
-            <button id="np-oct-down" class="btn btn-xs" type="button" @click=${() => send('SHIFT_PICKER_OCTAVE', -1)}>OCT −</button>
+            <button id="np-oct-down" class="btn btn-xs" type="button" @click=${() => ui.shiftPickerOctave(-1)}>OCT −</button>
             <span id="np-oct-label">OCT ${octave}</span>
-            <button id="np-oct-up" class="btn btn-xs" type="button" @click=${() => send('SHIFT_PICKER_OCTAVE', 1)}>OCT +</button>
-            <button id="np-close" class="btn btn-xs btn-ghost" type="button" @click=${() => send('CLOSE_NOTE_PICKER')}>✕</button>
+            <button id="np-oct-up" class="btn btn-xs" type="button" @click=${() => ui.shiftPickerOctave(1)}>OCT +</button>
+            <button id="np-close" class="btn btn-xs btn-ghost" type="button" @click=${() => ui.closeNotePicker()}>✕</button>
           </div>
         </div>
         <div id="note-picker-keys" class="note-picker-keys">
-          ${isOpen ? notePickerKeysView(octave, curMidi, send) : nothing}
+          ${isOpen ? notePickerKeysView(octave, curMidi, (midi) => studio.pickNote(midi)) : nothing}
         </div>
       </div>
     </div>

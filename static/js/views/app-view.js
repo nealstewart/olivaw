@@ -1,6 +1,6 @@
 /**
- * Top-level pure `lit-html` view composing the entire RobotVoice Studio shell.
- * Single declarative tree: `(State, Derived, send) -> TemplateResult`.
+ * Top-level `lit-html` view composing the entire RobotVoice Studio shell.
+ * Reads domain signals directly from `studio`.
  */
 
 import { html } from '../../vendor/lit-html/lit-html.js';
@@ -11,16 +11,16 @@ import { wavetableView } from './wavetable-view.js';
 import { synthView } from './synth-view.js';
 import { patternView } from './pattern-view.js';
 
-export const appView = (s, derived, send) => html`
+export const appView = (studio) => html`
   <div class="app-shell">
-    ${topbarView(s, derived, send)}
+    ${topbarView(studio)}
     <main class="page-stage">
-      ${speechView(s, derived, send)}
-      ${voiceLabView(s, derived, send)}
-      ${wavetableView(s, derived, send)}
-      ${synthView(s, send)}
-      ${patternView(s, send)}
+      ${speechView(studio)}
+      ${voiceLabView(studio)}
+      ${wavetableView(studio)}
+      ${synthView(studio)}
+      ${patternView(studio)}
     </main>
-    ${notePickerView(s, send)}
+    ${notePickerView(studio)}
   </div>
 `;

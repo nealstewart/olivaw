@@ -1,12 +1,19 @@
 /**
- * Pure `lit-html` SVG chart views (zero `<canvas>`, zero OOP classes, zero `ResizeObserver`).
+ * Memoized pure `lit-html` SVG chart views (zero `<canvas>`, zero `ResizeObserver`).
  *   - `adsrSvgView(synthParams)`: ADSR envelope & gate preview
- *   - `embedDriftSvgView(drift)`: 256-D bipolar differential drift spectrum (3 SVG `<path>` elements)
+ *   - `embedDriftSvgView(drift)`: 256-D bipolar differential drift spectrum
  */
 
 import { html, svg } from '../../vendor/lit-html/lit-html.js';
 
+const adsrCache = new WeakMap();
+const driftCache = new WeakMap();
+
 export const adsrSvgView = (synthParams) => {
+  if (synthParams && typeof synthParams === 'object' && adsrCache.has(synthParams)) {
+    return adsrCache.get(synthParams);
+  }
+
   const W = 360;
   const H = 68;
   const padX = 8;
@@ -29,7 +36,7 @@ export const adsrSvgView = (synthParams) => {
 
   const linePts = `${x0.toFixed(1)},${yBot.toFixed(1)} ${xA.toFixed(1)},${yTop.toFixed(1)} ${xD.toFixed(1)},${ySus.toFixed(1)} ${xS.toFixed(1)},${ySus.toFixed(1)} ${xR.toFixed(1)},${yBot.toFixed(1)}`;
 
-  return html`
+  const tpl = html`
     <svg id="canvas-adsr" class="oled-canvas adsr-canvas" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="ADSR Envelope">
       ${svg`
         <rect x="0" y="0" width="${W}" height="${H}" fill="#1a1c20" />
@@ -42,6 +49,11 @@ export const adsrSvgView = (synthParams) => {
       `}
     </svg>
   `;
+
+  if (synthParams && typeof synthParams === 'object') {
+    adsrCache.set(synthParams, tpl);
+  }
+  return tpl;
 };
 
 const buildBarPath = (values, startIdx, endIdx, normScale, padX, plotW, midY, halfH, minAbs = 0) => {
@@ -62,6 +74,10 @@ const buildBarPath = (values, startIdx, endIdx, normScale, padX, plotW, midY, ha
 };
 
 export const embedDriftSvgView = (drift) => {
+  if (drift && typeof drift === 'object' && driftCache.has(drift)) {
+    return driftCache.get(drift);
+  }
+
   const W = 1024;
   const H = 62;
   const padX = 6;
@@ -81,7 +97,7 @@ export const embedDriftSvgView = (drift) => {
   const timbrePath = buildBarPath(data?.delta, 0, 128, normScale, padX, plotW, midY, halfH, 0.012);
   const prosodyPath = buildBarPath(data?.delta, 128, 256, normScale, padX, plotW, midY, halfH, 0.012);
 
-  return html`
+  const tpl = html`
     <svg id="canvas-embed-drift" class="oled-canvas drift-canvas" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="256-D Differential Drift">
       ${svg`
         <rect x="0" y="0" width="${W}" height="${H}" fill="#1a1c20" />
@@ -97,4 +113,9 @@ export const embedDriftSvgView = (drift) => {
       `}
     </svg>
   `;
+
+  if (drift && typeof drift === 'object') {
+    driftCache.set(drift, tpl);
+  }
+  return tpl;
 };

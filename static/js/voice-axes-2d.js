@@ -1,5 +1,6 @@
 /**
- * Stateless pure functions for Multi-2D Qualitative Voice Axis Maps + 2D Alien Mutate Pad.
+ * Stateless pure functions for Multi-2D Qualitative Voice Axis Maps + 2D Alien Mutate Pad
+ * (zero addEventListener).
  */
 
 export {
@@ -12,6 +13,11 @@ export {
   CHARACTER_ENERGY_SPEC,
   CHARACTER_RHOTIC_SPEC,
   drawQualitativePlane,
-  bindQualitativePlanePointer,
+  planeClientToVal,
+  planeHitTest,
 } from './voice-axes/qualitative-plane.js';
-export { drawMutatePad, bindMutatePadPointer } from './voice-axes/mutate-pad.js';
+export {
+  drawMutatePad,
+  clampMutateVec,
+  mutatePadClientToVal,
+} from './voice-axes/mutate-pad.js';

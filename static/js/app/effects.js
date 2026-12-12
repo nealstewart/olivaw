@@ -1,27 +1,34 @@
 /**
- * Single Elm-style post-commit Effect Runner (`store.subscribeEffects(runEffects)`).
- *
- * Replaces the entire event bus:
- *  - State transitions live 100% in `core/reducer.js`.
- *  - External side effects (WebAudio playback, wavetable synthesis/extraction,
- *    Worker/ONNX inference, file decode, .WAV download, `window.prompt`) live here.
+ * Imperative Studio Controller (`createStudioController`):
+ * Wraps the pure reactive `stores` (`ui`, `samples`, `speech`, `voiceLab`, `wt`, `synth`, `seq`)
+ * with direct named command methods for WebAudio auditioning, Worker TTS generation,
+ * audio file import/decode, `.WAV` export, and cross-store voice/sample recall with audition.
  */
 
 import { downloadWavetable } from '../wav-export.js';
 import { extractSpeechWavetable } from '../neural-wt.js';
-import { rootLabelFor, selectActiveAlgoKey } from '../core/selectors.js';
-import { createNeuralEffects } from './neural-controller.js';
+import { createNeuralController } from './neural-controller.js';
 
-export function createEffectsRunner(ctx, wtSync) {
-  const { store, audio } = ctx;
-  const neural = createNeuralEffects(ctx);
+export function createStudioController({ stores, audio, wtSync }, deps = {}) {
+  const { ui, samples, speech, voiceLab, wt, synth, seq } = stores;
+  const {
+    neural = createNeuralController({ stores, audio }, deps),
+    downloadWav = downloadWavetable,
+    extractWt = extractSpeechWavetable,
+    promptFn = (msg, def) => window.prompt(msg, def),
+    rng = Math.random,
+  } = deps;
 
   neural.probeServer();
+
+  const auditionCurrentMidi = () => {
+    audio.trig({ midi: synth.lastMidi.peek() });
+  };
 
   async function importAudioFile(file) {
     if (!file) return;
     try {
-      store.dispatch({ type: 'SET_STATUS', payload: { message: `DECODING ${file.name}...`, busy: true } });
+      ui.setStatus(`DECODING ${file.name}...`, true);
       const audioCtx = await audio.ensureStarted();
       const arrBuf = await file.arrayBuffer();
       const decoded = await audioCtx.decodeAudioData(arrBuf);
@@ -31,149 +38,175 @@ export function createEffectsRunner(ctx, wtSync) {
         for (let i = 0; i < decoded.length; i++) mono[i] += data[i] / decoded.numberOfChannels;
       }
 
-      const s = store.getState();
-      const wt = extractSpeechWavetable({
+      const extracted = extractWt({
         pcm: mono,
         sr: decoded.sampleRate,
-        numFrames: s.numFrames,
-        frameSize: s.frameSize,
-        cyclesPerSlice: s.cyclesPerSlice,
-        mode: s.neuralMode,
-        adaptiveFlux: s.adaptiveFlux,
-        consonantBoost: s.consonantGrit,
-        smoothing: s.smoothing,
-        formantShift: s.formantShift,
+        numFrames: wt.numFrames.peek(),
+        frameSize: wt.frameSize.peek(),
+        cyclesPerSlice: wt.cyclesPerSlice.peek(),
+        mode: wt.neuralMode.peek(),
+        adaptiveFlux: wt.adaptiveFlux.peek(),
+        consonantBoost: wt.consonantGrit.peek(),
+        smoothing: wt.smoothing.peek(),
+        formantShift: wt.formantShift.peek(),
       });
 
-      const next = store.dispatch({
-        type: 'COMPLETE_FILE_IMPORT',
-        payload: {
-          baseName: file.name.replace(/\.[^.]+$/, ''),
-          fileName: file.name,
-          durationSec: decoded.duration,
-          pcm: mono,
-          sr: decoded.sampleRate,
-          wt,
-        },
+      stores.completeFileImport({
+        baseName: file.name.replace(/\.[^.]+$/, ''),
+        fileName: file.name,
+        durationSec: decoded.duration,
+        pcm: mono,
+        sr: decoded.sampleRate,
+        wt: extracted,
       });
-      audio.trig({ midi: next.lastMidi });
+      auditionCurrentMidi();
     } catch (err) {
       console.error(err);
-      store.dispatch({ type: 'SET_STATUS', payload: { message: `AUDIO LOAD ERR: ${err.message}`, busy: true } });
+      ui.setStatus(`AUDIO LOAD ERR: ${err.message}`, false);
     }
   }
 
-  return function runEffects(action, state, prev) {
-    // 1. Reactive wavetable rebuild (immediate for discrete actions, 25ms debounced for continuous)
-    wtSync.onAction(action, state, prev);
+  return {
+    // Domain signal stores (direct read `.value` & colocated mutator methods)
+    ui,
+    samples,
+    speech,
+    voiceLab,
+    wt,
+    synth,
+    seq,
 
-    // 2. Imperative I/O & WebAudio effects
-    switch (action?.type) {
-      case 'FX_TRIG':
-        audio.trig({ midi: state.lastMidi });
-        break;
+    // Pure cross-store workflows without audio I/O
+    setRoot: stores.setRoot,
 
-      case 'FX_PLAY_RAW':
-        neural.playRawTts();
-        break;
+    // Coordinated state + WebAudio / Worker commands
+    trig() {
+      auditionCurrentMidi();
+    },
 
-      case 'FX_RAW_WAVE_CLICK':
-        if (state.engineMode === 'synth') audio.trig({ midi: state.lastMidi });
-        else if (state.rawAudio) neural.playRawTts();
-        break;
+    pressNote(midi) {
+      synth.pressKey(midi);
+      audio.trig({ midi, held: false });
+    },
 
-      case 'FX_TOGGLE_PLAY':
-        if (state.seq.playing) {
-          audio.stopSequencer();
-          store.dispatch({ type: 'SEQ_SET_PLAYING', payload: false });
-        } else {
-          audio.startSequencer().then(() => {
-            store.dispatch({ type: 'SEQ_SET_PLAYING', payload: true });
-          });
-        }
-        break;
+    releaseNote() {
+      synth.releaseKey();
+    },
 
-      case 'FX_GENERATE_NEURAL':
-        neural.runNeuralGenerate();
-        break;
+    scrubWt(pos) {
+      wt.setScrubPos(pos);
+      audio.scrub(pos !== null, pos ?? 0, synth.lastMidi.peek());
+    },
 
-      case 'FX_IMPORT_AUDIO_FILE':
-        importAudioFile(action.payload);
-        break;
+    playRaw() {
+      return neural.playRawTts();
+    },
 
-      case 'FX_EXPORT_WAV':
-        if (state.currentWt) {
-          downloadWavetable(state.currentWt, {
-            text: state.text,
-            algorithm: selectActiveAlgoKey(state),
-            numFrames: state.numFrames,
-            rootLabel: rootLabelFor(state.frameSize),
-            cyclesPerSlice: state.cyclesPerSlice,
-          });
-        }
-        break;
-
-      case 'FX_PROMPT_RENAME_VOICE': {
-        const cv = state.customVoices.find((v) => v.id === state.activeCustomVoiceId);
-        if (!cv) break;
-        const nextName = window.prompt(`Rename Custom Voice ${cv.shortPin}:`, cv.customName || cv.label);
-        if (nextName?.trim()) {
-          store.dispatch({ type: 'RENAME_CUSTOM_VOICE', payload: nextName.trim() });
-        }
-        break;
+    rawWaveClick() {
+      if (speech.engineMode.peek() === 'synth') {
+        return auditionCurrentMidi();
       }
-
-      case 'FX_SEQ_RANDOMIZE': {
-        const minorScale = [43, 46, 48, 50, 51, 53, 55, 58, 60];
-        const maxFrame = Math.max(1, state.numFrames - 1);
-        const nextSteps = state.seq.steps.map((step, i) => {
-          if (i >= state.seq.patternLength) return step;
-          const isDownbeat = i % 4 === 0;
-          const randFrame = Math.random() < 0.45 ? Math.floor(Math.random() * maxFrame * 0.75) : 0;
-          return {
-            active: isDownbeat ? Math.random() < 0.75 : Math.random() < 0.28,
-            midi: minorScale[Math.floor(Math.random() * minorScale.length)],
-            velocity: Math.round((0.55 + Math.random() * 0.45) * 100) / 100,
-            startOffset: randFrame / maxFrame,
-          };
-        });
-        store.dispatch({ type: 'SEQ_SET_STEPS', payload: nextSteps });
-        break;
+      if (samples.rawAudio.peek()) {
+        return neural.playRawTts();
       }
+    },
 
-      case 'SELECT_PRESET':
-        if (state.engineMode === 'neural') neural.runNeuralGenerate();
-        else if (state.engineMode === 'synth') audio.trig({ midi: state.lastMidi });
-        break;
-
-      case 'SET_ENGINE_MODE':
-        if (state.engineMode === 'neural') neural.refreshAutoModelBadge();
-        break;
-
-      case 'SET_NEURAL_MODEL':
-        neural.refreshAutoModelBadge();
-        break;
-
-      case 'PICK_NOTE': {
-        const { stepIdx } = prev.notePicker;
-        if (stepIdx === 'global') {
-          audio.trig({ midi: action.payload });
-        } else if (typeof stepIdx === 'number' && stepIdx >= 0) {
-          const step = state.seq.steps[stepIdx];
-          audio.trig({ midi: action.payload, startOffset: step?.startOffset ?? 0 });
-        }
-        break;
+    async togglePlay() {
+      if (seq.playing.peek()) {
+        audio.stopSequencer();
+        seq.setPlaying(false);
+        return;
       }
+      await audio.startSequencer();
+      seq.setPlaying(true);
+    },
 
-      case 'RECALL_WAV':
-      case 'SELECT_CUSTOM_VOICE':
-      case 'SNAP_TO_VOICE':
-      case 'SELECT_SPEECH_VOICE':
-        // Audition newly recalled cached wavetable if this transition loaded one
-        if (state.activeWavId && state.currentWt && state.currentWt !== prev.currentWt) {
-          audio.trig({ midi: state.lastMidi });
-        }
-        break;
-    }
+    generateNeural() {
+      return neural.runNeuralGenerate();
+    },
+
+    importAudioFile,
+
+    exportWav() {
+      const curWt = wt.currentWt.peek();
+      if (!curWt) return;
+      downloadWav(curWt, {
+        text: speech.text.peek(),
+        algorithm: wt.activeAlgoKey.peek(),
+        numFrames: wt.numFrames.peek(),
+        rootLabel: wt.rootLabel.peek(),
+        cyclesPerSlice: wt.cyclesPerSlice.peek(),
+      });
+    },
+
+    promptRenameVoice() {
+      const activeId = voiceLab.activeCustomVoiceId.peek();
+      const cv = voiceLab.customVoices.peek().find((v) => v.id === activeId);
+      if (!cv) return;
+      const nextName = promptFn(`Rename Custom Voice ${cv.shortPin}:`, cv.customName || cv.label);
+      if (nextName?.trim()) {
+        voiceLab.renameCustomVoice(nextName.trim());
+      }
+    },
+
+    randomizeSeq() {
+      seq.randomize(wt.numFrames.peek(), rng);
+    },
+
+    selectPreset(phrase) {
+      speech.setText(phrase);
+      const mode = speech.engineMode.peek();
+      if (mode === 'neural') return neural.runNeuralGenerate();
+      if (mode === 'synth') {
+        wtSync?.rebuildNow();
+        auditionCurrentMidi();
+      }
+    },
+
+    resetPhonemes() {
+      speech.resetPhonemes();
+      if (speech.engineMode.peek() === 'synth') {
+        wtSync?.rebuildNow();
+      }
+    },
+
+    setEngineMode(mode) {
+      speech.setEngineMode(mode);
+      if (mode === 'neural') return neural.refreshAutoModelBadge();
+    },
+
+    setNeuralModel(model) {
+      speech.setModel(model);
+      return neural.refreshAutoModelBadge();
+    },
+
+    pickNote(midi) {
+      const { stepIdx, startOffset } = stores.pickNote(midi);
+      if (stepIdx === 'global') {
+        audio.trig({ midi });
+      } else if (typeof stepIdx === 'number' && stepIdx >= 0) {
+        audio.trig({ midi, startOffset });
+      }
+    },
+
+    recallWav(wavId) {
+      const { wtChanged } = stores.recallWav(wavId);
+      if (wtChanged) auditionCurrentMidi();
+    },
+
+    selectCustomVoice(voiceId) {
+      const { wtChanged } = stores.selectCustomVoice(voiceId);
+      if (wtChanged) auditionCurrentMidi();
+    },
+
+    snapToVoice(voiceId, source = 'lab') {
+      const { wtChanged } = stores.snapToVoice(voiceId, source);
+      if (wtChanged) auditionCurrentMidi();
+    },
+
+    selectSpeechVoice(val) {
+      const { wtChanged } = stores.selectSpeechVoice(val);
+      if (wtChanged) auditionCurrentMidi();
+    },
   };
 }

@@ -1,5 +1,7 @@
 /**
- * Pure `lit-html` view for Tab 02:VOICE LAB.
+ * Declarative `lit-html` view for Tab 02:VOICE LAB.
+ * Pin hover highlights (`voiceLab.hoveredPinId`) and 2D plane/mutate canvases paint via
+ * isolated `paint()` signal getters so hovering never re-renders the root DOM tree.
  */
 
 import { html } from '../../vendor/lit-html/lit-html.js';
@@ -9,8 +11,6 @@ import {
   formatMetallicReadout,
   formatSlurReadout,
   formatConstellationReadout,
-  selectIsNeuralDirty,
-  selectCustomPins,
 } from '../core/selectors.js';
 import {
   dialectOptionsView,
@@ -27,8 +27,15 @@ import {
   CHARACTER_ENERGY_SPEC,
   CHARACTER_RHOTIC_SPEC,
   drawQualitativePlane,
+  planeClientToVal,
+  planeHitTest,
   drawMutatePad,
+  clampMutateVec,
+  mutatePadClientToVal,
 } from '../voice-axes-2d.js';
+
+const planeDragMap = new WeakMap();
+const mutateDragMap = new WeakMap();
 
 const OOD_RANGES = [
   { value: 1.25, label: '1.2×', title: 'Zoom into 1.0x Normal Human Hull' },
@@ -44,14 +51,28 @@ const REGIMES = [
   { id: 'collapse', label: 'TIME-WARP',      title: 'Negative Prosody Carrier (-0.30x) for time-warped prosody drawl & breakdown' },
 ];
 
-export const voiceLabView = (s, derived, send) => {
-  const e = s.embed;
-  const gp = s.genProgress;
-  const isNeural = s.engineMode === 'neural';
-  const isDirty = selectIsNeuralDirty(s);
-  const busy = s.isGeneratingNeural;
-  const hasCv = Boolean(s.activeCustomVoiceId);
-  const isRhotic = e.charYMode === 'rhotic';
+export const voiceLabView = (studio) => {
+  const { ui, samples, speech, voiceLab } = studio;
+
+  const engineMode = speech.engineMode.value;
+  const isNeural = engineMode === 'neural';
+  const isDirty = voiceLab.isDirty.value;
+  const busy = speech.isGenerating.value;
+  const gp = speech.genProgress.value;
+  const status = ui.status.value;
+
+  const pos5d = voiceLab.pos5d.value;
+  const maxRange = voiceLab.maxRange.value;
+  const includeWorld = voiceLab.includeWorld.value;
+  const isRhotic = voiceLab.charYMode.value === 'rhotic';
+  const hasCv = Boolean(voiceLab.activeCustomVoiceId.value);
+  const mutateVec = voiceLab.mutateVec.value;
+  const perturbScale = voiceLab.perturbScale.value;
+  const prosodyScale = voiceLab.prosodyScale.value;
+  const metallicRing = voiceLab.metallicRing.value;
+  const slurAmount = voiceLab.slurAmount.value;
+  const timbreProsodyBias = voiceLab.timbreProsodyBias.value;
+  const normLock = voiceLab.normLock.value;
 
   const genLabel = busy
     ? (gp.btnText?.replace('GEN ', '') || '⏳')
@@ -62,83 +83,161 @@ export const voiceLabView = (s, derived, send) => {
   const wrapBusy = gp.mode === 'busy' || gp.mode === 'infer';
   const fillCls = `gen-progress-fill${gp.mode === 'infer' ? ' infer' : ''}${gp.mode === 'done' ? ' done' : ''}${gp.mode === 'err' ? ' err' : ''}`;
 
-  const blend = {
-    primaryVoice: s.neuralVoice,
-    voiceWeights: e.voiceWeights,
-    semanticExtrude: e.semanticExtrude,
-    oodRadius: e.oodRadius,
+  const selectPlanePin = (pin) => {
+    if (!pin) return;
+    if (pin.kind === 'custom') studio.selectCustomVoice(pin.id);
+    else if (pin.kind === 'stock') studio.snapToVoice(pin.id, 'lab');
   };
-  const sharedPlaneProps = {
-    pos5d: e.pos5d,
-    blend,
-    maxRange: e.maxRange,
-    includeWorld: e.includeWorld,
-    customPins: selectCustomPins(s),
-    hoveredPinId: e.hoveredPinId,
-  };
-  const identityPlaneProps = { ...sharedPlaneProps, spec: IDENTITY_PLANE_SPEC };
-  const characterPlaneProps = { ...sharedPlaneProps, spec: isRhotic ? CHARACTER_RHOTIC_SPEC : CHARACTER_ENERGY_SPEC };
 
-  const effSig = (e.mutateVec.mag || 0) * e.perturbScale;
-  const biasText = Math.abs(e.timbreProsodyBias) < 0.05
+  const makePlaneHandlers = (getSpec, onMove2D) => ({
+    onContextMenu: (ev) => ev.preventDefault(),
+    onWheel: {
+      handleEvent(ev) {
+        ev.preventDefault();
+        const delta = ev.deltaY > 0 ? 0.22 : -0.22;
+        voiceLab.setMaxRange(voiceLab.maxRange.peek() + delta);
+      },
+      passive: false,
+    },
+    onPointerDown: (ev) => {
+      if (ev.button !== 0) return;
+      const canvas = ev.currentTarget;
+      const hit = planeHitTest(canvas, ev.clientX, ev.clientY);
+      if (hit) {
+        ev.preventDefault();
+        selectPlanePin({ kind: hit.kind, id: hit.id });
+        return;
+      }
+      ev.preventDefault();
+      const spec = getSpec();
+      const { vx, vy } = planeClientToVal(canvas, spec.showLegend, voiceLab.maxRange.peek(), ev.clientX, ev.clientY);
+      planeDragMap.set(canvas, {
+        startClientX: ev.clientX,
+        startClientY: ev.clientY,
+        startVals: [vx, vy],
+        lockedAxis: null,
+      });
+      try { canvas.setPointerCapture(ev.pointerId); } catch {}
+      onMove2D(vx, vy);
+    },
+    onPointerMove: (ev) => {
+      const canvas = ev.currentTarget;
+      const drag = planeDragMap.get(canvas);
+      if (drag) {
+        const spec = getSpec();
+        const { vx, vy } = planeClientToVal(canvas, spec.showLegend, voiceLab.maxRange.peek(), ev.clientX, ev.clientY);
+        let outX = vx;
+        let outY = vy;
+        if (ev.shiftKey) {
+          if (!drag.lockedAxis) {
+            const dx = Math.abs(ev.clientX - drag.startClientX);
+            const dy = Math.abs(ev.clientY - drag.startClientY);
+            if (dx + dy > 4) drag.lockedAxis = dx >= dy ? 'x' : 'y';
+          }
+          if (drag.lockedAxis === 'x') outY = drag.startVals[1];
+          else if (drag.lockedAxis === 'y') outX = drag.startVals[0];
+        } else {
+          drag.lockedAxis = null;
+        }
+        onMove2D(outX, outY);
+        return;
+      }
+      const hit = planeHitTest(canvas, ev.clientX, ev.clientY);
+      canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+      const nextId = hit?.id || null;
+      if (nextId !== voiceLab.hoveredPinId.peek()) {
+        voiceLab.setHoveredPin(nextId);
+      }
+    },
+    onPointerLeave: (ev) => {
+      if (!planeDragMap.has(ev.currentTarget) && voiceLab.hoveredPinId.peek() !== null) {
+        voiceLab.setHoveredPin(null);
+      }
+    },
+    onPointerEnd: (ev) => {
+      const canvas = ev.currentTarget;
+      if (!planeDragMap.has(canvas)) return;
+      planeDragMap.delete(canvas);
+      try { canvas.releasePointerCapture(ev.pointerId); } catch {}
+    },
+    onDblClick: (ev) => {
+      const hit = planeHitTest(ev.currentTarget, ev.clientX, ev.clientY);
+      if (!hit) {
+        ev.preventDefault();
+        voiceLab.saveCustomVoice();
+      }
+    },
+  });
+
+  const idPlaneEv = makePlaneHandlers(
+    () => IDENTITY_PLANE_SPEC,
+    (gx, ay) => {
+      const p = voiceLab.pos5d.peek();
+      voiceLab.setPos5d([gx, ay, p[2], p[3], p[4]]);
+    }
+  );
+  const charPlaneEv = makePlaneHandlers(
+    () => (voiceLab.charYMode.peek() === 'rhotic' ? CHARACTER_RHOTIC_SPEC : CHARACTER_ENERGY_SPEC),
+    (bx, yVal) => {
+      const p = voiceLab.pos5d.peek();
+      voiceLab.setPos5d(
+        voiceLab.charYMode.peek() === 'rhotic'
+          ? [p[0], p[1], bx, p[3], yVal]
+          : [p[0], p[1], bx, yVal, p[4]]
+      );
+    }
+  );
+
+  const effSig = (mutateVec.mag || 0) * perturbScale;
+  const biasText = Math.abs(timbreProsodyBias) < 0.05
     ? 'BALANCED'
-    : (e.timbreProsodyBias < 0
-      ? `TIMBRE ${Math.round(-e.timbreProsodyBias * 100)}%`
-      : `PROSODY ${Math.round(e.timbreProsodyBias * 100)}%`);
+    : (timbreProsodyBias < 0
+      ? `TIMBRE ${Math.round(-timbreProsodyBias * 100)}%`
+      : `PROSODY ${Math.round(timbreProsodyBias * 100)}%`);
 
-  const drift = derived.drift || {
-    refLabel: 'REF: BASE',
-    zoneText: 'IN-DIST (HUMAN)',
-    zoneCls: '',
-    nearText: 'NEAR: Adam · 0°',
-    nearMatch: false,
-    mainText: 'Δ 0.00σ · 0.0°',
-    splitText: 'T 0.00σ | P 0.00σ',
-    prevText: 'VS PREV: —',
-    prevMoved: false,
-  };
+  const drift = voiceLab.drift.value;
 
   return html`
-    <section class="panel tab-pane page-embed${s.activeTab === 'embed' ? ' active' : ''}" data-pane="embed">
+    <section class="panel tab-pane page-embed${ui.activeTab.value === 'embed' ? ' active' : ''}" data-pane="embed">
       <div id="embed-mode-banner" class="embed-mode-banner${isNeural ? ' hidden' : ''}">
-        <span>256-D KOKORO VOICE LAB IS CURRENTLY INACTIVE (SOURCE IS SET TO <strong id="embed-banner-mode">${s.engineMode.toUpperCase()}</strong>)</span>
-        <button id="btn-activate-neural" class="btn btn-primary btn-xs" type="button" @click=${() => send('SET_ENGINE_MODE', 'neural')}>SWITCH TO NEURAL ENGINE</button>
+        <span>256-D KOKORO VOICE LAB IS CURRENTLY INACTIVE (SOURCE IS SET TO <strong id="embed-banner-mode">${engineMode.toUpperCase()}</strong>)</span>
+        <button id="btn-activate-neural" class="btn btn-primary btn-xs" type="button" @click=${() => studio.setEngineMode('neural')}>SWITCH TO NEURAL ENGINE</button>
       </div>
 
       <div class="embed-sticky-bar">
         <div class="embed-toolbar">
           <div class="embed-voices">
             <label>SNAP TO VOICE
-              <select id="embed-voice-a" .value=${s.neuralVoice} @change=${(ev) => send('SNAP_TO_VOICE', { voiceId: ev.target.value, source: 'lab' })}>${embedVoiceOptionsView(s)}</select>
+              <select id="embed-voice-a" @change=${(ev) => studio.snapToVoice(ev.target.value, 'lab')}>${embedVoiceOptionsView(speech, voiceLab)}</select>
             </label>
             <label>DIALECT / R-MODE
-              <select id="embed-dialect" .value=${s.neuralDialect} title="Phonemizer Dialect &amp; IPA R-Articulation (synced with 01:SPEECH)" @change=${(ev) => send('SET_NEURAL_DIALECT', ev.target.value)}>${dialectOptionsView()}</select>
+              <select id="embed-dialect" title="Phonemizer Dialect &amp; IPA R-Articulation (synced with 01:SPEECH)" @change=${(ev) => speech.setDialect(ev.target.value)}>${dialectOptionsView(speech.neuralDialect.value)}</select>
             </label>
             <label class="embed-text-label">SPEECH TEXT
-              <input id="embed-phrase-input" type="text" .value=${s.text} placeholder="Type words to speak..." autocomplete="off" @input=${(ev) => send('SET_TEXT', ev.target.value)} />
+              <input id="embed-phrase-input" type="text" .value=${speech.text.value} placeholder="Type words to speak..." autocomplete="off" @input=${(ev) => speech.setText(ev.target.value)} />
             </label>
           </div>
 
           <div class="embed-actions">
             <div class="custom-voice-bank" title="Manage reusable 256-D Custom Voices (independent of text)">
               <span class="cv-bank-tag">VOICE</span>
-              <select id="embed-custom-voice-select" class="cv-bank-select" .value=${s.activeCustomVoiceId || ''} @change=${(ev) => send('SELECT_CUSTOM_VOICE', ev.target.value)}>${customVoiceOptionsView(s)}</select>
-              <button id="btn-embed-save-voice" class="btn btn-xs btn-accent" type="button" title="Save current spot as a reusable Custom Voice (V1, V2…)" @click=${() => send('SAVE_CUSTOM_VOICE')}>+ NEW</button>
-              <button id="btn-embed-update-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Overwrite selected Custom Voice with current position" @click=${() => send('UPDATE_CUSTOM_VOICE')}>UPD</button>
-              <button id="btn-embed-rename-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Rename selected Custom Voice" @click=${() => send('FX_PROMPT_RENAME_VOICE')}>REN</button>
-              <button id="btn-embed-delete-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Delete selected Custom Voice" @click=${() => send('DELETE_CUSTOM_VOICE')}>✕</button>
+              <select id="embed-custom-voice-select" class="cv-bank-select" @change=${(ev) => studio.selectCustomVoice(ev.target.value)}>${customVoiceOptionsView(voiceLab)}</select>
+              <button id="btn-embed-save-voice" class="btn btn-xs btn-accent" type="button" title="Save current spot as a reusable Custom Voice (V1, V2…)" @click=${() => voiceLab.saveCustomVoice()}>+ NEW</button>
+              <button id="btn-embed-update-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Overwrite selected Custom Voice with current position" @click=${() => voiceLab.updateCustomVoice()}>UPD</button>
+              <button id="btn-embed-rename-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Rename selected Custom Voice" @click=${() => studio.promptRenameVoice()}>REN</button>
+              <button id="btn-embed-delete-voice" class="btn btn-xs btn-ghost" type="button" ?disabled=${!hasCv} title="Delete selected Custom Voice" @click=${() => voiceLab.deleteCustomVoice()}>✕</button>
             </div>
 
-            <select id="embed-model-select" class="embed-model-select" .value=${s.neuralModel} title="Runtime / Model Precision (synced with 01:SPEECH)" @change=${(ev) => send('SET_NEURAL_MODEL', ev.target.value)}>${modelOptionsView(s.localServerAvailable)}</select>
-            <button id="btn-embed-gen" class="btn btn-primary${!busy && isDirty ? ' needs-render' : ''}" type="button" ?disabled=${busy} @click=${() => send('FX_GENERATE_NEURAL')}>${genLabel}</button>
+            <select id="embed-model-select" class="embed-model-select" title="Runtime / Model Precision (synced with 01:SPEECH)" @change=${(ev) => studio.setNeuralModel(ev.target.value)}>${modelOptionsView(speech.localServerAvailable.value, speech.neuralModel.value)}</select>
+            <button id="btn-embed-gen" class="btn btn-primary${!busy && isDirty ? ' needs-render' : ''}" type="button" ?disabled=${busy} @click=${() => studio.generateNeural()}>${genLabel}</button>
             <span id="embed-time" class="gen-time-badge${gp.timeBusy ? ' busy' : ''}" title="Last / active neural generation time">${gp.timeText}</span>
 
             <div class="wav-bank-group" title="Select an already-generated speech sample (synced across tabs)">
               <span class="wav-bank-tag">SAMPLE</span>
-              <select id="embed-build-select" class="wav-bank-select" .value=${s.activeWavId || ''} @change=${(ev) => send('RECALL_WAV', ev.target.value)}>${wavBankOptionsView(s)}</select>
+              <select id="embed-build-select" class="wav-bank-select" @change=${(ev) => studio.recallWav(ev.target.value)}>${wavBankOptionsView(samples)}</select>
             </div>
-            <button id="btn-embed-raw" class="btn btn-ghost" type="button" ?disabled=${!s.rawAvailable} title="Play raw speech sample" @click=${() => send('FX_PLAY_RAW')}>▶ RAW</button>
-            <button id="btn-embed-reset" class="btn btn-ghost" type="button" @click=${() => send('RESET_EMBED')}>RESET</button>
+            <button id="btn-embed-raw" class="btn btn-ghost" type="button" ?disabled=${!samples.rawAvailable.value} title="Play raw speech sample" @click=${() => studio.playRaw()}>▶ RAW</button>
+            <button id="btn-embed-reset" class="btn btn-ghost" type="button" @click=${() => voiceLab.reset()}>RESET</button>
           </div>
         </div>
 
@@ -153,23 +252,23 @@ export const voiceLabView = (s, derived, send) => {
       <div class="xy-deck-bar">
         <div class="xy-deck-blend">
           <span class="xy-deck-tag">5D VOICE BLEND</span>
-          <output id="val-constellation-blend" class="space3d-readout">${formatConstellationReadout(blend)}</output>
+          <output id="val-constellation-blend" class="space3d-readout">${formatConstellationReadout(voiceLab.planeBlend.value)}</output>
         </div>
         <div class="xy-deck-controls">
           <span class="xy-deck-sub">OOD RANGE</span>
           <div class="btn-seg-group" role="group" aria-label="Out-of-Distribution Arena Range">
             ${OOD_RANGES.map((r) => html`
               <button
-                class="btn btn-xs range-btn${Math.abs(r.value - e.maxRange) < 0.16 ? ' active' : ''}"
+                class="btn btn-xs range-btn${Math.abs(r.value - maxRange) < 0.16 ? ' active' : ''}"
                 type="button"
                 data-range=${String(r.value)}
                 title=${r.title}
-                @click=${() => send('SET_EMBED_RANGE', r.value)}
+                @click=${() => voiceLab.setMaxRange(r.value)}
               >${r.label}</button>
             `)}
           </div>
           <label class="toggle-inline world-toggle" title="Include 26 World Accent voice embeddings (FR, IT, ES, PT, HI, JP, ZH)">
-            <input id="ctl-world-voices" type="checkbox" .checked=${e.includeWorld} @change=${(ev) => send('SET_EMBED_INCLUDE_WORLD', ev.target.checked)} />
+            <input id="ctl-world-voices" type="checkbox" .checked=${includeWorld} @change=${(ev) => voiceLab.setIncludeWorld(ev.target.checked)} />
             <span>+WORLD (54)</span>
           </label>
           <span class="xy-deck-hint">SHIFT-DRAG: LOCK AXIS · DBL-CLK: SAVE V#</span>
@@ -181,14 +280,43 @@ export const voiceLabView = (s, derived, send) => {
           <div class="space3d-head">
             <div class="space3d-title-group">
               <span class="space3d-title">01 · GENDER × ACCENT</span>
-              <output id="val-xy-identity" class="space3d-readout">GEN ${fmtSigned(e.pos5d[0])} · ACC ${fmtSigned(e.pos5d[1])}</output>
+              <output id="val-xy-identity" class="space3d-readout">GEN ${fmtSigned(pos5d[0])} · ACC ${fmtSigned(pos5d[1])}</output>
             </div>
             <div class="space3d-controls">
-              <button id="btn-center-identity" class="btn btn-xs btn-ghost" type="button" title="Center Gender &amp; Accent to neutral (0.00, 0.00)" @click=${() => send('SET_EMBED_POS5D', [0, 0, e.pos5d[2], e.pos5d[3], e.pos5d[4]])}>CTR</button>
+              <button
+                id="btn-center-identity"
+                class="btn btn-xs btn-ghost"
+                type="button"
+                title="Center Gender &amp; Accent to neutral (0.00, 0.00)"
+                @click=${() => {
+                  const p = voiceLab.pos5d.peek();
+                  voiceLab.setPos5d([0, 0, p[2], p[3], p[4]]);
+                }}
+              >CTR</button>
             </div>
           </div>
           <div class="xy2d-canvas-wrap">
-            <canvas id="canvas-xy-identity" class="oled-canvas xy2d-canvas" ${paint(drawQualitativePlane, identityPlaneProps)}></canvas>
+            <canvas
+              id="canvas-xy-identity"
+              class="oled-canvas xy2d-canvas"
+              @contextmenu=${idPlaneEv.onContextMenu}
+              @wheel=${idPlaneEv.onWheel}
+              @pointerdown=${idPlaneEv.onPointerDown}
+              @pointermove=${idPlaneEv.onPointerMove}
+              @pointerleave=${idPlaneEv.onPointerLeave}
+              @pointerup=${idPlaneEv.onPointerEnd}
+              @pointercancel=${idPlaneEv.onPointerEnd}
+              @dblclick=${idPlaneEv.onDblClick}
+              ${paint(drawQualitativePlane, () => ({
+                pos5d: voiceLab.pos5d.value,
+                blend: voiceLab.planeBlend.value,
+                maxRange: voiceLab.maxRange.value,
+                includeWorld: voiceLab.includeWorld.value,
+                customPins: voiceLab.customPins.value,
+                hoveredPinId: voiceLab.hoveredPinId.value,
+                spec: IDENTITY_PLANE_SPEC,
+              }))}
+            ></canvas>
           </div>
         </div>
 
@@ -198,26 +326,53 @@ export const voiceLabView = (s, derived, send) => {
               <span id="title-xy-character" class="space3d-title">${isRhotic ? '02 · TIMBRE × RHOTIC' : '02 · TIMBRE × PROS'}</span>
               <output id="val-xy-character" class="space3d-readout">
                 ${isRhotic
-                  ? `BRT ${fmtSigned(e.pos5d[2])} · RHO ${fmtSigned(e.pos5d[4])}`
-                  : `BRT ${fmtSigned(e.pos5d[2])} · EXP ${fmtSigned(e.pos5d[3])}`}
+                  ? `BRT ${fmtSigned(pos5d[2])} · RHO ${fmtSigned(pos5d[4])}`
+                  : `BRT ${fmtSigned(pos5d[2])} · EXP ${fmtSigned(pos5d[3])}`}
               </output>
             </div>
             <div class="space3d-controls">
               <div class="btn-seg-group" role="group" aria-label="Pad 02 Y-Axis Trait">
-                <button class="btn btn-xs char-y-btn${!isRhotic ? ' active' : ''}" type="button" data-y="energy" title="Y-Axis = Prosodic Expressiveness (Calm <-> Expressive)" @click=${() => send('SET_EMBED_CHAR_Y_MODE', 'energy')}>PROS</button>
-                <button class="btn btn-xs char-y-btn${isRhotic ? ' active' : ''}" type="button" data-y="rhotic" title="Y-Axis = Acoustic Rhoticity / F3 Retroflex Curl (2340 Hz Open <-> 1818 Hz Rhotic)" @click=${() => send('SET_EMBED_CHAR_Y_MODE', 'rhotic')}>F3 RHO</button>
+                <button class="btn btn-xs char-y-btn${!isRhotic ? ' active' : ''}" type="button" data-y="energy" title="Y-Axis = Prosodic Expressiveness (Calm <-> Expressive)" @click=${() => voiceLab.setCharYMode('energy')}>PROS</button>
+                <button class="btn btn-xs char-y-btn${isRhotic ? ' active' : ''}" type="button" data-y="rhotic" title="Y-Axis = Acoustic Rhoticity / F3 Retroflex Curl (2340 Hz Open <-> 1818 Hz Rhotic)" @click=${() => voiceLab.setCharYMode('rhotic')}>F3 RHO</button>
               </div>
               <button
                 id="btn-center-character"
                 class="btn btn-xs btn-ghost"
                 type="button"
                 title="Center active Pad 02 axes to neutral (0.00, 0.00)"
-                @click=${() => send('SET_EMBED_POS5D', isRhotic ? [e.pos5d[0], e.pos5d[1], 0, e.pos5d[3], 0] : [e.pos5d[0], e.pos5d[1], 0, 0, e.pos5d[4]])}
+                @click=${() => {
+                  const p = voiceLab.pos5d.peek();
+                  voiceLab.setPos5d(
+                    voiceLab.charYMode.peek() === 'rhotic'
+                      ? [p[0], p[1], 0, p[3], 0]
+                      : [p[0], p[1], 0, 0, p[4]]
+                  );
+                }}
               >CTR</button>
             </div>
           </div>
           <div class="xy2d-canvas-wrap">
-            <canvas id="canvas-xy-character" class="oled-canvas xy2d-canvas" ${paint(drawQualitativePlane, characterPlaneProps)}></canvas>
+            <canvas
+              id="canvas-xy-character"
+              class="oled-canvas xy2d-canvas"
+              @contextmenu=${charPlaneEv.onContextMenu}
+              @wheel=${charPlaneEv.onWheel}
+              @pointerdown=${charPlaneEv.onPointerDown}
+              @pointermove=${charPlaneEv.onPointerMove}
+              @pointerleave=${charPlaneEv.onPointerLeave}
+              @pointerup=${charPlaneEv.onPointerEnd}
+              @pointercancel=${charPlaneEv.onPointerEnd}
+              @dblclick=${charPlaneEv.onDblClick}
+              ${paint(drawQualitativePlane, () => ({
+                pos5d: voiceLab.pos5d.value,
+                blend: voiceLab.planeBlend.value,
+                maxRange: voiceLab.maxRange.value,
+                includeWorld: voiceLab.includeWorld.value,
+                customPins: voiceLab.customPins.value,
+                hoveredPinId: voiceLab.hoveredPinId.value,
+                spec: voiceLab.charYMode.value === 'rhotic' ? CHARACTER_RHOTIC_SPEC : CHARACTER_ENERGY_SPEC,
+              }))}
+            ></canvas>
           </div>
         </div>
 
@@ -228,14 +383,68 @@ export const voiceLabView = (s, derived, send) => {
               <output id="val-orb-mutate" class="space3d-readout">${effSig.toFixed(2)}σ</output>
             </div>
             <div class="space3d-controls">
-              <button id="btn-embed-seed" class="btn btn-xs btn-ghost" type="button" title="Roll new orthogonal 256-D alien mutation plane" @click=${() => send('ROLL_EMBED_SEED', Math.floor(1000 + Math.random() * 8999))}>SEED</button>
-              <button id="btn-mutate-zero" class="btn btn-xs btn-ghost" type="button" title="Reset 2D mutation vector to (0,0)" @click=${() => send('ZERO_EMBED_MUTATE')}>ZERO</button>
+              <button id="btn-embed-seed" class="btn btn-xs btn-ghost" type="button" title="Roll new orthogonal 256-D alien mutation plane" @click=${() => voiceLab.rollSeed()}>SEED</button>
+              <button id="btn-mutate-zero" class="btn btn-xs btn-ghost" type="button" title="Reset 2D mutation vector to (0,0)" @click=${() => voiceLab.zeroMutate()}>ZERO</button>
             </div>
           </div>
           <div class="xy2d-canvas-wrap">
-            <canvas id="canvas-xy-mutate" class="oled-canvas xy2d-canvas" ${paint(drawMutatePad, e.mutateVec)}></canvas>
+            <canvas
+              id="canvas-xy-mutate"
+              class="oled-canvas xy2d-canvas"
+              @contextmenu=${(ev) => ev.preventDefault()}
+              @pointerdown=${(ev) => {
+                if (ev.button !== 0) return;
+                ev.preventDefault();
+                const canvas = ev.currentTarget;
+                const { vx, vy } = mutatePadClientToVal(canvas, ev.clientX, ev.clientY);
+                const clampedVec = clampMutateVec(vx, vy);
+                mutateDragMap.set(canvas, {
+                  startClientX: ev.clientX,
+                  startClientY: ev.clientY,
+                  startVec: [clampedVec.x, clampedVec.y],
+                  lockedAxis: null,
+                });
+                try { canvas.setPointerCapture(ev.pointerId); } catch {}
+                voiceLab.setMutateVec(clampedVec);
+              }}
+              @pointermove=${(ev) => {
+                const canvas = ev.currentTarget;
+                const drag = mutateDragMap.get(canvas);
+                if (!drag) return;
+                const { vx, vy } = mutatePadClientToVal(canvas, ev.clientX, ev.clientY);
+                let outX = vx;
+                let outY = vy;
+                if (ev.shiftKey) {
+                  if (!drag.lockedAxis) {
+                    const dx = Math.abs(ev.clientX - drag.startClientX);
+                    const dy = Math.abs(ev.clientY - drag.startClientY);
+                    if (dx + dy > 4) drag.lockedAxis = dx >= dy ? 'x' : 'y';
+                  }
+                  if (drag.lockedAxis === 'x') outY = drag.startVec[1];
+                  else if (drag.lockedAxis === 'y') outX = drag.startVec[0];
+                } else {
+                  drag.lockedAxis = null;
+                }
+                voiceLab.setMutateVec(clampMutateVec(outX, outY));
+              }}
+              @pointerup=${(ev) => {
+                if (!mutateDragMap.has(ev.currentTarget)) return;
+                mutateDragMap.delete(ev.currentTarget);
+                try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch {}
+              }}
+              @pointercancel=${(ev) => {
+                if (!mutateDragMap.has(ev.currentTarget)) return;
+                mutateDragMap.delete(ev.currentTarget);
+                try { ev.currentTarget.releasePointerCapture(ev.pointerId); } catch {}
+              }}
+              @dblclick=${(ev) => {
+                ev.preventDefault();
+                voiceLab.setMutateVec(clampMutateVec(0, 0));
+              }}
+              ${paint(drawMutatePad, () => voiceLab.mutateVec.value)}
+            ></canvas>
           </div>
-          <div id="sub-orb-mutate" class="orb-sub">M1 ${fmtSigned(e.mutateVec.x)} · M2 ${fmtSigned(e.mutateVec.y)} · TAIL SVD</div>
+          <div id="sub-orb-mutate" class="orb-sub">M1 ${fmtSigned(mutateVec.x)} · M2 ${fmtSigned(mutateVec.y)} · TAIL SVD</div>
         </div>
       </div>
 
@@ -243,7 +452,7 @@ export const voiceLabView = (s, derived, send) => {
         <div class="embed-drift-head">
           <div class="drift-head-left">
             <span class="drift-title">256-D DIFFERENTIAL DRIFT</span>
-            <button id="btn-drift-ref" class="drift-ref-btn" type="button" title="Toggle reference vector between Primary Anchor and Last Generated" @click=${() => send('TOGGLE_DRIFT_REF', s.lastGenVec ? null : 'base')}>${drift.refLabel}</button>
+            <button id="btn-drift-ref" class="drift-ref-btn" type="button" title="Toggle reference vector between Primary Anchor and Last Generated" @click=${() => voiceLab.toggleDriftRef(samples.lastGenVec.peek() ? null : 'base')}>${drift.refLabel}</button>
             <span id="drift-zone" class="drift-zone-pill${drift.zoneCls ? ` ${drift.zoneCls}` : ''}">${drift.zoneText}</span>
             <span id="drift-near" class="drift-near-pill${drift.nearMatch ? ' match' : ''}" title="Closest known voice or saved Custom Voice in 256-D space">${drift.nearText}</span>
           </div>
@@ -266,47 +475,47 @@ export const voiceLabView = (s, derived, send) => {
             <span class="xy-deck-tag">VOCODER CHARACTER &amp; PROSODY REGIMES</span>
             <div class="regime-chips">
               ${REGIMES.map((r) => html`
-                <button class="btn btn-xs regime-btn" type="button" data-regime=${r.id} title=${r.title} @click=${() => send('APPLY_REGIME', r.id)}>${r.label}</button>
+                <button class="btn btn-xs regime-btn" type="button" data-regime=${r.id} title=${r.title} @click=${() => voiceLab.applyRegime(r.id)}>${r.label}</button>
               `)}
             </div>
           </div>
           <div class="vocoder-distort-sliders">
             <div class="slider-ctrl" title="Scales Prosody half (128-255): 1.0x = Human, 0.0x = True Robotic Monotone, <0 = Time-Warp Collapse, >1.8x = Stretched Drawl">
-              <div class="slider-head"><span>PROSODY CARRIER (α)</span><output id="val-prosody-scale">${formatProsodyCarrierReadout(e.prosodyScale)}</output></div>
-              <input id="ctl-prosody-scale" type="range" min="-0.5" max="2.5" step="0.05" .value=${String(e.prosodyScale)} @input=${(ev) => send('SET_EMBED_PARAM', { prosodyScale: parseFloat(ev.target.value) })} />
+              <div class="slider-head"><span>PROSODY CARRIER (α)</span><output id="val-prosody-scale">${formatProsodyCarrierReadout(prosodyScale)}</output></div>
+              <input id="ctl-prosody-scale" type="range" min="-0.5" max="2.5" step="0.05" .value=${String(prosodyScale)} @input=${(ev) => voiceLab.patchParams({ prosodyScale: parseFloat(ev.target.value) })} />
             </div>
             <div class="slider-ctrl" title="Injects high-index Timbre singular vectors (0.7*Vt[20] - 0.7*Vt[25]) for intelligible metallic comb ringing">
-              <div class="slider-head"><span>METALLIC RING (SVD)</span><output id="val-metallic-ring">${formatMetallicReadout(e.metallicRing)}</output></div>
-              <input id="ctl-metallic-ring" type="range" min="0" max="3.6" step="0.05" .value=${String(e.metallicRing)} @input=${(ev) => send('SET_EMBED_PARAM', { metallicRing: parseFloat(ev.target.value) })} />
+              <div class="slider-head"><span>METALLIC RING (SVD)</span><output id="val-metallic-ring">${formatMetallicReadout(metallicRing)}</output></div>
+              <input id="ctl-metallic-ring" type="range" min="0" max="3.6" step="0.05" .value=${String(metallicRing)} @input=${(ev) => voiceLab.patchParams({ metallicRing: parseFloat(ev.target.value) })} />
             </div>
             <div class="slider-ctrl" title="Radially overdrives Timbre half (0-127) above 1.8x to blur consonant envelopes into mumbling">
-              <div class="slider-head"><span>SLUR / MUMBLE (β)</span><output id="val-slur-amount">${formatSlurReadout(e.slurAmount)}</output></div>
-              <input id="ctl-slur-amount" type="range" min="1.0" max="2.8" step="0.05" .value=${String(e.slurAmount)} @input=${(ev) => send('SET_EMBED_PARAM', { slurAmount: parseFloat(ev.target.value) })} />
+              <div class="slider-head"><span>SLUR / MUMBLE (β)</span><output id="val-slur-amount">${formatSlurReadout(slurAmount)}</output></div>
+              <input id="ctl-slur-amount" type="range" min="1.0" max="2.8" step="0.05" .value=${String(slurAmount)} @input=${(ev) => voiceLab.patchParams({ slurAmount: parseFloat(ev.target.value) })} />
             </div>
           </div>
         </div>
 
         <div class="embed-sliders">
           <div class="slider-ctrl">
-            <div class="slider-head"><span>MUTATE GAIN (σ)</span><output id="val-embed-scale">${e.perturbScale.toFixed(2)}σ</output></div>
-            <input id="ctl-embed-scale" type="range" min="0" max="4.0" step="0.05" .value=${String(e.perturbScale)} @input=${(ev) => send('SET_EMBED_PARAM', { perturbScale: parseFloat(ev.target.value) })} />
+            <div class="slider-head"><span>MUTATE GAIN (σ)</span><output id="val-embed-scale">${perturbScale.toFixed(2)}σ</output></div>
+            <input id="ctl-embed-scale" type="range" min="0" max="4.0" step="0.05" .value=${String(perturbScale)} @input=${(ev) => voiceLab.patchParams({ perturbScale: parseFloat(ev.target.value) })} />
           </div>
           <div class="slider-ctrl">
             <div class="slider-head"><span>TIMBRE ↔ PROSODY</span><output id="val-embed-bias">${biasText}</output></div>
             <div class="bipolar-wrap">
-              <input id="ctl-embed-bias" type="range" min="-1" max="1" step="0.05" .value=${String(e.timbreProsodyBias)} style=${bipolarStyle(e.timbreProsodyBias, -1, 1)} @input=${(ev) => send('SET_EMBED_PARAM', { timbreProsodyBias: parseFloat(ev.target.value) })} />
+              <input id="ctl-embed-bias" type="range" min="-1" max="1" step="0.05" .value=${String(timbreProsodyBias)} style=${bipolarStyle(timbreProsodyBias, -1, 1)} @input=${(ev) => voiceLab.patchParams({ timbreProsodyBias: parseFloat(ev.target.value) })} />
             </div>
           </div>
           <div class="slider-ctrl">
-            <div class="slider-head"><span>SPEECH SPEED</span><output id="val-embed-speed">${s.neuralSpeed.toFixed(2)}×</output></div>
-            <input id="ctl-embed-speed" type="range" min="0.6" max="1.6" step="0.05" .value=${String(s.neuralSpeed)} @input=${(ev) => send('SET_NEURAL_SPEED', parseFloat(ev.target.value))} />
+            <div class="slider-head"><span>SPEECH SPEED</span><output id="val-embed-speed">${speech.neuralSpeed.value.toFixed(2)}×</output></div>
+            <input id="ctl-embed-speed" type="range" min="0.6" max="1.6" step="0.05" .value=${String(speech.neuralSpeed.value)} @input=${(ev) => speech.setSpeed(parseFloat(ev.target.value))} />
           </div>
           <div class="embed-toggles">
             <label class="toggle-inline" title="OFF (default) allows Out-of-Distribution vector growth &amp; deliberate vocal distortion; ON clamps magnitude back onto the normal human sphere">
-              <input id="ctl-embed-norm" type="checkbox" .checked=${e.normLock} @change=${(ev) => send('SET_EMBED_PARAM', { normLock: ev.target.checked })} />
+              <input id="ctl-embed-norm" type="checkbox" .checked=${normLock} @change=${(ev) => voiceLab.patchParams({ normLock: ev.target.checked })} />
               <span>SPHERE CLAMP (SAFE)</span>
             </label>
-            <span id="embed-telemetry" class="embed-telemetry${s.status.busy ? ' busy' : ''}">${s.status.message}</span>
+            <span id="embed-telemetry" class="embed-telemetry${status.busy ? ' busy' : ''}">${status.message}</span>
           </div>
         </div>
       </div>

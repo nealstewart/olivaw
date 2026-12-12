@@ -1,20 +1,24 @@
 /**
- * Pure `lit-html` view for Tab 04:SYNTH/LFO.
+ * Declarative `lit-html` view for Tab 04:SYNTH/LFO.
+ * 60 Hz LFO phase & output telemetry bind directly to `#canvas-lfo-*` and `#lfo*-readout`
+ * via `paint()` and `watch()` without re-rendering the root DOM tree.
  */
 
 import { html, nothing } from '../../vendor/lit-html/lit-html.js';
 import { bipolarStyle } from './topbar-view.js';
 import { adsrSvgView } from './svg-charts.js';
-import { paint } from './paint-directive.js';
+import { paint, watch } from './paint-directive.js';
 import { drawLfoScope } from '../visualizers.js';
 
 const formatTimeSec = (sec) => (sec < 0.1 ? `${Math.round(sec * 1000)} ms` : `${sec.toFixed(2)} s`);
 
-const lfoPanelView = (idx, cfg, autoFitLfo, send) => {
+const lfoPanelView = (idx, synth) => {
   const isPrimary = idx === 0;
   const maxHz = isPrimary ? 12 : 20;
   const stepHz = isPrimary ? 0.05 : 0.1;
-  const patchLfo = (patch) => send('SET_LFO', { idx, patch });
+  const cfg = synth.lfos.value[idx];
+  const autoFitLfo = synth.autoFitLfo.value;
+  const patchLfo = (patch) => synth.patchLfo(idx, patch);
 
   return html`
     <div class="panel-inner lfo-panel">
@@ -23,18 +27,32 @@ const lfoPanelView = (idx, cfg, autoFitLfo, send) => {
         ${isPrimary
           ? html`
               <label class="toggle-inline autofit-toggle" title="Automatically fit LFO 1 scan rate &amp; Gate Len to generated sample duration">
-                <input id="ctl-autofit-lfo" type="checkbox" .checked=${autoFitLfo} @change=${(e) => send('SET_AUTO_FIT_LFO', e.target.checked)} />
+                <input id="ctl-autofit-lfo" type="checkbox" .checked=${autoFitLfo} @change=${(e) => synth.setAutoFitLfo(e.target.checked)} />
                 <span>AUTO-FIT</span>
               </label>
             `
           : nothing}
-        <span id=${`lfo${idx}-readout`} class="lfo-out-val${isPrimary ? '' : ' cyan'}">0.00</span>
+        <span id=${`lfo${idx}-readout`} class="lfo-out-val${isPrimary ? '' : ' cyan'}">${watch(() => {
+          const t = synth.telemetry.value;
+          const outVal = isPrimary ? t.lfo1 : t.lfo2;
+          return `${outVal >= 0 ? '+' : ''}${outVal.toFixed(2)}`;
+        })}</span>
       </div>
       <div class="lfo-scope-wrap">
         <canvas
           id=${`canvas-lfo-${idx}`}
           class="oled-canvas lfo-canvas"
-          ${paint(drawLfoScope, { cfg, accent: isPrimary ? '#cc4444' : '#b8bdc7' })}
+          ${paint(drawLfoScope, () => {
+            const liveCfg = synth.lfos.value[idx];
+            const t = synth.telemetry.value;
+            return {
+              cfg: liveCfg,
+              phase: isPrimary ? t.lfo1Phase : t.lfo2Phase,
+              outVal: isPrimary ? t.lfo1 : t.lfo2,
+              done: isPrimary ? t.lfo1Done : t.lfo2Done,
+              accent: isPrimary ? '#cc4444' : '#b8bdc7',
+            };
+          })}
         ></canvas>
       </div>
       <div class="lfo-selects">
@@ -116,16 +134,18 @@ const lfoPanelView = (idx, cfg, autoFitLfo, send) => {
   `;
 };
 
-export const synthView = (s, send) => {
-  const sy = s.synth;
-  const maxIdx = Math.max(1, s.numFrames - 1);
+export const synthView = (studio) => {
+  const { ui, wt, synth } = studio;
+  const sy = synth.params.value;
+  const numFrames = wt.numFrames.value;
+  const maxIdx = Math.max(1, numFrames - 1);
   const frameIdx = Math.round(sy.basePos * maxIdx);
-  const posLabel = `F${String(frameIdx).padStart(s.numFrames >= 100 ? 3 : 2, '0')}`;
+  const posLabel = `F${String(frameIdx).padStart(numFrames >= 100 ? 3 : 2, '0')}`;
   const cutoffLabel = sy.cutoffHz >= 1000 ? `${(sy.cutoffHz / 1000).toFixed(1)} kHz` : `${Math.round(sy.cutoffHz)} Hz`;
-  const patchSynth = (patch) => send('SET_SYNTH_PARAM', patch);
+  const patchSynth = (patch) => synth.patchParams(patch);
 
   return html`
-    <section class="panel tab-pane page-mod${s.activeTab === 'mod' ? ' active' : ''}" data-pane="mod">
+    <section class="panel tab-pane page-mod${ui.activeTab.value === 'mod' ? ' active' : ''}" data-pane="mod">
       <div class="preview-scope-banner">
         <span class="preview-pill">BROWSER SYNTH PREVIEW ONLY</span>
         <span>Filter, ADSR, Pitch &amp; LFOs audition how your wavetable will play on Digitakt II — they are <strong>NOT</strong> baked into the exported <code>.WAV</code>.</span>
@@ -198,8 +218,8 @@ export const synthView = (s, send) => {
           </div>
         </div>
 
-        ${lfoPanelView(0, s.lfos[0], s.autoFitLfo, send)}
-        ${lfoPanelView(1, s.lfos[1], s.autoFitLfo, send)}
+        ${lfoPanelView(0, synth)}
+        ${lfoPanelView(1, synth)}
       </div>
     </section>
   `;

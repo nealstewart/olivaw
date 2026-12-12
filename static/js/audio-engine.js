@@ -1,9 +1,9 @@
 /**
- * Thin WebAudio & Sequencer Clock closure driver (`createAudioDriver(store, onTelemetry)`).
+ * Thin WebAudio & Sequencer Clock closure driver (`createAudioDriver(stores, onTelemetry)`).
  *
  * Zero shadow state:
  *  - Holds ONLY the 4 non-serializable browser runtime handles (`audioCtx`, `workletNode`, `timerId`, `nextNoteTime`).
- *  - Reads `store.getState()` directly when booting the AudioWorklet or scheduling sequencer steps.
+ *  - Reads signals via `.peek()` directly when booting the AudioWorklet or scheduling sequencer steps.
  *  - Worklet parameter/LFO/wavetable deltas are posted reactively from `app/engine-sync.js`.
  */
 
@@ -32,7 +32,7 @@ export const computeLfoRateHz = (cfg, bpm) => {
   return 1.0 / (div.beats * secPerBeat);
 };
 
-export function createAudioDriver(store, onTelemetry = null) {
+export function createAudioDriver(stores, onTelemetry = null) {
   let audioCtx = null;
   let workletNode = null;
   let timerId = null;
@@ -95,12 +95,15 @@ export function createAudioDriver(store, onTelemetry = null) {
         if (e.data?.type === 'telemetry' && onTelemetry) onTelemetry(e.data);
       };
 
-      // Hydrate worklet directly from current store state (zero shadow state)
-      const s = store.getState();
-      postParam(s.synth);
-      postLfo(0, s.lfos[0], s.seq.bpm);
-      postLfo(1, s.lfos[1], s.seq.bpm);
-      if (s.currentWt) postWavetable(s.currentWt);
+      // Hydrate worklet directly from current signals (zero shadow state)
+      const sy = stores.synth.params.peek();
+      const lfos = stores.synth.lfos.peek();
+      const bpm = stores.seq.bpm.peek();
+      const curWt = stores.wt.currentWt.peek();
+      postParam(sy);
+      postLfo(0, lfos[0], bpm);
+      postLfo(1, lfos[1], bpm);
+      if (curWt) postWavetable(curWt);
     }
 
     if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -109,14 +112,13 @@ export function createAudioDriver(store, onTelemetry = null) {
 
   const trig = async ({ midi = 48, startOffset = 0, held = false, gateSec = undefined } = {}) => {
     await ensureStarted();
-    const s = store.getState();
     workletNode.port.postMessage({
       type: 'trig',
       freq: midiToHz(midi),
       velocity: 1.0,
       startOffset,
       held,
-      gateSec: gateSec ?? s.synth.gateSec,
+      gateSec: gateSec ?? stores.synth.params.peek().gateSec,
     });
   };
 
@@ -146,9 +148,8 @@ export function createAudioDriver(store, onTelemetry = null) {
 
     const tick = () => {
       if (timerId === null) return;
-      const s = store.getState();
-      const bpm = Math.max(40, Math.min(220, s.seq.bpm));
-      const patternLen = Math.max(1, s.seq.patternLength);
+      const bpm = Math.max(40, Math.min(220, stores.seq.bpm.peek()));
+      const patternLen = Math.max(1, stores.seq.patternLength.peek());
 
       while (nextNoteTime < audioCtx.currentTime + scheduleAheadSec) {
         scheduledStep = (scheduledStep + 1) % patternLen;
@@ -157,9 +158,8 @@ export function createAudioDriver(store, onTelemetry = null) {
 
         setTimeout(() => {
           if (timerId === null) return;
-          store.dispatch({ type: 'SEQ_SET_CURRENT_STEP', payload: stepIdx });
-          const live = store.getState();
-          const step = live.seq.steps[stepIdx];
+          stores.seq.setCurrentStep(stepIdx);
+          const step = stores.seq.steps.peek()[stepIdx];
           if (step?.active && workletNode) {
             workletNode.port.postMessage({
               type: 'trig',
@@ -167,7 +167,7 @@ export function createAudioDriver(store, onTelemetry = null) {
               velocity: step.velocity ?? 1.0,
               startOffset: step.startOffset,
               held: false,
-              gateSec: live.synth.gateSec,
+              gateSec: stores.synth.params.peek().gateSec,
             });
           }
         }, delayMs);

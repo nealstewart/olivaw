@@ -133,65 +133,11 @@ export function drawMutatePad(canvas, vecObj = { x: 0, y: 0 }) {
   ctx.stroke();
 }
 
-export function bindMutatePadPointer(canvas, getVec, onChange) {
-  let dragging = false;
-  let startClientX = 0;
-  let startClientY = 0;
-  let startVec = [0, 0];
-  let lockedAxis = null;
+export const clampMutateVec = (x, y) => {
+  const cx = Math.max(-BOUND, Math.min(BOUND, x));
+  const cy = Math.max(-BOUND, Math.min(BOUND, y));
+  return { x: cx, y: cy, z: 0, mag: Math.hypot(cx, cy) };
+};
 
-  const emitVec = (x, y) => {
-    const cx = Math.max(-BOUND, Math.min(BOUND, x));
-    const cy = Math.max(-BOUND, Math.min(BOUND, y));
-    onChange?.({ x: cx, y: cy, z: 0, mag: Math.hypot(cx, cy) });
-  };
+export const mutatePadClientToVal = (canvas, clientX, clientY) => clientToVal(canvas, clientX, clientY);
 
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    dragging = true;
-    lockedAxis = null;
-    startClientX = e.clientX;
-    startClientY = e.clientY;
-    const cur = getVec();
-    startVec = [cur?.x || 0, cur?.y || 0];
-    try { canvas.setPointerCapture(e.pointerId); } catch {}
-    const { vx, vy } = clientToVal(canvas, e.clientX, e.clientY);
-    emitVec(vx, vy);
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const { vx, vy } = clientToVal(canvas, e.clientX, e.clientY);
-    let outX = vx;
-    let outY = vy;
-    if (e.shiftKey) {
-      if (!lockedAxis) {
-        const dx = Math.abs(e.clientX - startClientX);
-        const dy = Math.abs(e.clientY - startClientY);
-        if (dx + dy > 4) lockedAxis = dx >= dy ? 'x' : 'y';
-      }
-      if (lockedAxis === 'x') outY = startVec[1];
-      else if (lockedAxis === 'y') outX = startVec[0];
-    } else {
-      lockedAxis = null;
-    }
-    emitVec(outX, outY);
-  });
-
-  const endDrag = (e) => {
-    if (!dragging) return;
-    dragging = false;
-    lockedAxis = null;
-    try { canvas.releasePointerCapture(e.pointerId); } catch {}
-  };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-
-  canvas.addEventListener('dblclick', (e) => {
-    e.preventDefault();
-    emitVec(0, 0);
-  });
-}
