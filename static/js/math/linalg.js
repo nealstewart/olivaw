@@ -26,6 +26,22 @@ export function norm(v, start = 0, len = v.length - start) {
   return Math.sqrt(normSq(v, start, len));
 }
 
+/** Angular separation in degrees between two equal-length vectors (zero allocations). */
+export function cosineAngleDeg(a, b, len = a.length) {
+  let d = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    const ai = a[i];
+    const bi = b[i];
+    d += ai * bi;
+    na += ai * ai;
+    nb += bi * bi;
+  }
+  const cos = Math.max(-1, Math.min(1, d / (Math.sqrt(na * nb) || 1)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
 /** Scale a slice [start, start + len) of `v` in-place by `scalar`. */
 export function scaleInPlace(v, scalar, start = 0, len = v.length - start) {
   const end = start + len;

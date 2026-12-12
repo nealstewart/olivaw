@@ -1,8 +1,7 @@
 /**
- * Canvas visualizers barrel for RobotVoice.
+ * Stateless pure canvas draw functions barrel for RobotVoice.
  */
 
-export { WavetableMapView } from './visualizers/wavetable-map.js';
-export { OscilloscopeView, LfoScopeView } from './visualizers/scopes.js';
-export { EmbedDriftView, EmbedMapView } from './visualizers/embed-views.js';
-export { RawSampleView } from './visualizers/raw-sample.js';
+export { drawWavetableMap, bindWavetableScrub } from './visualizers/wavetable-map.js';
+export { drawOscilloscope, drawLfoScope } from './visualizers/scopes.js';
+export { drawRawSample } from './visualizers/raw-sample.js';

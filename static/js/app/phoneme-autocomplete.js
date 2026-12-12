@@ -1,14 +1,9 @@
 /**
- * Token-aware ARPAbet phoneme autocomplete popover for the manual phoneme input.
+ * Token-aware ARPAbet phoneme autocomplete event dispatcher.
+ * Rendering of the dropdown happens declaratively in `views/render.js`.
  */
 
-import { PHONEMES } from '../phonemes.js';
-
-const ALL_PHONEME_ITEMS = Object.entries(PHONEMES).map(([sym, info]) => ({
-  sym,
-  cat: info.cat,
-  ex: info.ex || '',
-}));
+import { selectPhonemeMatches } from '../core/selectors.js';
 
 function getTokenAtCursor(input) {
   const val = input.value;
@@ -20,61 +15,22 @@ function getTokenAtCursor(input) {
   return { start, end, token: val.slice(start, pos) };
 }
 
-export function initPhonemeAutocomplete(ctx) {
-  const { el, state, actions } = ctx;
-  let acMatches = [];
-  let acIndex = 0;
+export function initPhonemeAutocomplete({ el, store }) {
 
-  function closePhonemeAc() {
-    el.phonemeAcList.classList.add('hidden');
-    el.phoneme.setAttribute('aria-expanded', 'false');
-    acMatches = [];
-  }
-
-  function renderPhonemeAc() {
+  function updateMatches(resetIndex = false) {
     const { token } = getTokenAtCursor(el.phoneme);
-    const q = token.trim().toUpperCase();
-
-    acMatches = ALL_PHONEME_ITEMS.filter((item) => {
-      if (!q) return true;
-      return (
-        item.sym.startsWith(q) ||
-        item.sym.includes(q) ||
-        item.ex.toUpperCase().includes(q) ||
-        item.cat.toUpperCase().startsWith(q)
-      );
-    }).sort((a, b) => {
-      if (!q) return 0;
-      const aExact = a.sym === q ? 0 : a.sym.startsWith(q) ? 1 : 2;
-      const bExact = b.sym === q ? 0 : b.sym.startsWith(q) ? 1 : 2;
-      return aExact - bExact;
-    });
-
-    if (!acMatches.length) {
-      closePhonemeAc();
+    const matches = selectPhonemeMatches(token);
+    if (!matches.length) {
+      store.dispatch({ type: 'CLOSE_PHONEME_AC' });
       return;
     }
-
-    acIndex = Math.min(acIndex, acMatches.length - 1);
-    el.phonemeAcList.innerHTML = acMatches
-      .map(
-        (item, idx) => `
-      <li class="phoneme-ac-item${idx === acIndex ? ' active' : ''}" role="option" aria-selected="${idx === acIndex}" data-idx="${idx}">
-        <span class="phoneme-ac-left">
-          <span class="phoneme-ac-sym">${item.sym}</span>
-          <span class="phoneme-ac-ex">${item.ex}</span>
-        </span>
-        <span class="phoneme-ac-cat ${item.cat}">${item.cat}</span>
-      </li>`
-      )
-      .join('');
-
-    el.phonemeAcList.classList.remove('hidden');
-    el.phoneme.setAttribute('aria-expanded', 'true');
+    const prevIdx = store.getState().phonemeAc.index;
+    const index = resetIndex ? 0 : Math.min(prevIdx, matches.length - 1);
+    store.dispatch({ type: 'SET_PHONEME_AC', payload: { open: true, matches, index } });
   }
 
-  function acceptPhonemeAc(idx) {
-    const chosen = acMatches[idx];
+  function acceptAt(idx) {
+    const chosen = store.getState().phonemeAc.matches[idx];
     if (!chosen) return;
     const { start, end } = getTokenAtCursor(el.phoneme);
     const val = el.phoneme.value;
@@ -85,64 +41,48 @@ export function initPhonemeAutocomplete(ctx) {
     const newPos = before.length + inserted.length;
     el.phoneme.setSelectionRange(newPos, newPos);
 
-    state.manualPhonemes = true;
-    actions.scheduleRebuild();
-    acIndex = 0;
-    renderPhonemeAc();
+    store.dispatch({ type: 'SET_PHONEMES_TEXT', payload: el.phoneme.value });
+    updateMatches(true);
     el.phoneme.focus();
   }
 
-  el.phoneme.addEventListener('focus', () => {
-    acIndex = 0;
-    renderPhonemeAc();
-  });
-
-  el.phoneme.addEventListener('click', () => {
-    renderPhonemeAc();
-  });
-
+  el.phoneme.addEventListener('focus', () => updateMatches(true));
+  el.phoneme.addEventListener('click', () => updateMatches(false));
   el.phoneme.addEventListener('input', () => {
-    state.manualPhonemes = true;
-    acIndex = 0;
-    renderPhonemeAc();
-    actions.scheduleRebuild();
+    store.dispatch({ type: 'SET_PHONEMES_TEXT', payload: el.phoneme.value });
+    updateMatches(true);
   });
 
   el.phoneme.addEventListener('keydown', (e) => {
-    if (el.phonemeAcList.classList.contains('hidden') || !acMatches.length) return;
+    const ac = store.getState().phonemeAc;
+    if (!ac.open || !ac.matches.length) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      acIndex = (acIndex + 1) % acMatches.length;
-      renderPhonemeAc();
-      el.phonemeAcList.children[acIndex]?.scrollIntoView({ block: 'nearest' });
+      const index = (ac.index + 1) % ac.matches.length;
+      store.dispatch({ type: 'SET_PHONEME_AC', payload: { open: true, index } });
+      el.phonemeAcList.children[index]?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      acIndex = (acIndex - 1 + acMatches.length) % acMatches.length;
-      renderPhonemeAc();
-      el.phonemeAcList.children[acIndex]?.scrollIntoView({ block: 'nearest' });
+      const index = (ac.index - 1 + ac.matches.length) % ac.matches.length;
+      store.dispatch({ type: 'SET_PHONEME_AC', payload: { open: true, index } });
+      el.phonemeAcList.children[index]?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
-      acceptPhonemeAc(acIndex);
+      acceptAt(ac.index);
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      closePhonemeAc();
+      store.dispatch({ type: 'CLOSE_PHONEME_AC' });
     }
   });
 
   el.phonemeAcList.addEventListener('mousedown', (e) => {
-    e.preventDefault(); // keep focus in input
-    const item = e.target.closest('.phoneme-ac-item');
+    e.preventDefault();
+    const item = e.target.closest('[data-action="ACCEPT_PHONEME"]');
     if (!item) return;
-    acceptPhonemeAc(parseInt(item.dataset.idx, 10));
+    acceptAt(parseInt(item.dataset.idx, 10));
   });
 
   el.phoneme.addEventListener('blur', () => {
-    setTimeout(closePhonemeAc, 120);
-  });
-
-  el.resetPhonemes.addEventListener('click', () => {
-    state.manualPhonemes = false;
-    closePhonemeAc();
-    actions.rebuildWavetable();
+    setTimeout(() => store.dispatch({ type: 'CLOSE_PHONEME_AC' }), 120);
   });
 }
