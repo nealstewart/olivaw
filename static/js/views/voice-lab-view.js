@@ -46,7 +46,7 @@ const OOD_RANGES = [
 const REGIMES = [
   { id: 'human',    label: 'HUMAN 1×',       title: 'Natural 1.0x Prosody Carrier, Clean Timbre' },
   { id: 'robot',    label: 'ROBOT MONOTONE', title: 'Zeroes Prosody Carrier (dims 128-255 = 0) for deadpan robotic tracker monotone' },
-  { id: 'metallic', label: 'METALLIC DSP',   title: 'Injects tail Timbre singular vectors Vt[20]-Vt[25] for voiced metallic DSP comb ringing' },
+  { id: 'metallic', label: 'METALLIC DSP',   title: 'Injects 100-D ISTFTNet AdaIN nullspace singular vectors (+8.8) for extreme voiced metallic cyborg comb ringing' },
   { id: 'mumble',   label: 'SLUR MUMBLE',    title: 'Radially overdrives Timbre (2.4x) to smear consonant boundaries into slurred mumbling' },
   { id: 'collapse', label: 'TIME-WARP',      title: 'Negative Prosody Carrier (-0.30x) for time-warped prosody drawl & breakdown' },
 ];
@@ -444,7 +444,7 @@ export const voiceLabView = (studio) => {
               ${paint(drawMutatePad, () => voiceLab.mutateVec.value)}
             ></canvas>
           </div>
-          <div id="sub-orb-mutate" class="orb-sub">M1 ${fmtSigned(mutateVec.x)} · M2 ${fmtSigned(mutateVec.y)} · TAIL SVD</div>
+          <div id="sub-orb-mutate" class="orb-sub">M1 ${fmtSigned(mutateVec.x)} · M2 ${fmtSigned(mutateVec.y)} · NULLSPACE SVD</div>
         </div>
       </div>
 
@@ -484,9 +484,9 @@ export const voiceLabView = (studio) => {
               <div class="slider-head"><span>PROSODY CARRIER (α)</span><output id="val-prosody-scale">${formatProsodyCarrierReadout(prosodyScale)}</output></div>
               <input id="ctl-prosody-scale" type="range" min="-0.5" max="2.5" step="0.05" .value=${String(prosodyScale)} @input=${(ev) => voiceLab.patchParams({ prosodyScale: parseFloat(ev.target.value) })} />
             </div>
-            <div class="slider-ctrl" title="Injects high-index Timbre singular vectors (0.7*Vt[20] - 0.7*Vt[25]) for intelligible metallic comb ringing">
+            <div class="slider-ctrl" title="Injects 100-D ISTFTNet AdaIN nullspace singular vectors (Vt[109], Vt[89], Vt[21], Vt[66], -Vt[86]) for screaming high-Q metallic cyborg comb ringing">
               <div class="slider-head"><span>METALLIC RING (SVD)</span><output id="val-metallic-ring">${formatMetallicReadout(metallicRing)}</output></div>
-              <input id="ctl-metallic-ring" type="range" min="0" max="3.6" step="0.05" .value=${String(metallicRing)} @input=${(ev) => voiceLab.patchParams({ metallicRing: parseFloat(ev.target.value) })} />
+              <input id="ctl-metallic-ring" type="range" min="0" max="10.5" step="0.1" .value=${String(metallicRing)} @input=${(ev) => voiceLab.patchParams({ metallicRing: parseFloat(ev.target.value) })} />
             </div>
             <div class="slider-ctrl" title="Radially overdrives Timbre half (0-127) above 1.8x to blur consonant envelopes into mumbling">
               <div class="slider-head"><span>SLUR / MUMBLE (β)</span><output id="val-slur-amount">${formatSlurReadout(slurAmount)}</output></div>

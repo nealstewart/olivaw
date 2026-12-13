@@ -60,10 +60,10 @@ export const formatProsodyCarrierReadout = (alpha) => {
 };
 
 export const formatMetallicReadout = (m) => {
-  if (m < 0.08) return '0.00 CLEAN';
-  if (m < 1.4) return `+${m.toFixed(2)} METALLIC`;
-  if (m < 2.6) return `+${m.toFixed(2)} DSP COMB`;
-  return `+${m.toFixed(2)} RINGING`;
+  if (m < 0.15) return '0.0 CLEAN';
+  if (m < 3.2) return `+${m.toFixed(1)} METALLIC`;
+  if (m < 6.8) return `+${m.toFixed(1)} DSP COMB`;
+  return `+${m.toFixed(1)} CYBORG RING`;
 };
 
 export const formatSlurReadout = (beta) => {

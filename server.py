@@ -1,4 +1,4 @@
-"""Lightweight local static HTTP server for RobotVoice."""
+"""Lightweight local static HTTP server for OLIVAW."""
 
 from __future__ import annotations
 
@@ -98,14 +98,14 @@ class ReusableTCPServer(socketserver.ThreadingTCPServer):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve RobotVoice web app")
+    parser = argparse.ArgumentParser(description="Serve OLIVAW web app")
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8080, help="Port (default: 8080)")
     args = parser.parse_args()
 
     handler = functools.partial(NoCacheHandler, directory=str(STATIC_DIR))
     with ReusableTCPServer((args.host, args.port), handler) as httpd:
-        print(f"RobotVoice running at http://{args.host}:{args.port}")
+        print(f"OLIVAW running at http://{args.host}:{args.port}")
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

@@ -1,5 +1,5 @@
 /**
- * Top-level `lit-html` view composing the entire RobotVoice Studio shell.
+ * Top-level `lit-html` view composing the entire OLIVAW Studio shell.
  * Reads domain signals directly from `studio`.
  */
 

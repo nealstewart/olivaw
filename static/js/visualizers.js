@@ -1,5 +1,5 @@
 /**
- * Stateless pure canvas draw functions barrel for RobotVoice (zero addEventListener).
+ * Stateless pure canvas draw functions barrel for OLIVAW (zero addEventListener).
  */
 
 export { drawWavetableMap } from './visualizers/wavetable-map.js';

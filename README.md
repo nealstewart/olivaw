@@ -1,6 +1,6 @@
-# ROBOTVOICE — Digitakt II Speech Wavetable Studio
+# OLIVAW — Open Linguistic Interpolation Voice-to-Audio Wavetable
 
-Interactive web app that synthesizes **Elektron Digitakt II-compatible single-cycle wavetables** that simulate speech when scanned forward by an LFO.
+Interactive Digitakt II speech wavetable studio that synthesizes **Elektron Digitakt II-compatible single-cycle wavetables** that simulate speech when scanned forward by an LFO.
 
 ## Quickstart (Pixi + Python)
 

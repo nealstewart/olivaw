@@ -508,7 +508,7 @@ describe('Voice Lab, Custom Voices & Sample Bank lifecycle', () => {
     });
     assertEqual(s.samples.activeId.value, 'wav-2');
     assertEqual(s.wt.currentWt.value, wt2);
-    assertApprox(s.samples.bank.value[1].voiceSnap.metallicRing, 2.8, 1e-4);
+    assertApprox(s.samples.bank.value[1].voiceSnap.metallicRing, 8.8, 1e-4);
   });
 
   it('recalls cached samples atomically across snapToVoice, selectSpeechVoice, and recallWav', () => {

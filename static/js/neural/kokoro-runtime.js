@@ -254,14 +254,41 @@ export async function synthesizeNeuralSpeech({
   }
 
   const pcm = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
-  let pk = 0;
-  for (let i = 0; i < pcm.length; i++) {
-    const a = Math.abs(pcm[i]);
-    if (a > pk) pk = a;
-  }
-  if (pk > 0.98) {
-    const g = 0.96 / pk;
-    for (let i = 0; i < pcm.length; i++) pcm[i] *= g;
+  if (pcm.length > 0) {
+    let pk = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const a = Math.abs(pcm[i]);
+      if (a > pk) pk = a;
+    }
+    const mRing = embedConfig ? Math.abs(Number(embedConfig.metallicRing) || 0) : 0;
+    const pct985 = () => {
+      const absSorted = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) absSorted[i] = Math.abs(pcm[i]);
+      absSorted.sort();
+      return absSorted[Math.min(absSorted.length - 1, Math.floor(absSorted.length * 0.985))];
+    };
+    if (mRing > 0.1 && pk > 1e-4) {
+      // High-Q nullspace metallic comb creates high crest factor & lower raw body level;
+      // drive 98.5th-percentile speech body to full loudness and soft-clip spikes via tanh
+      const p98 = Math.max(1e-3, pct985());
+      const targetP98 = 0.48 + 0.08 * Math.min(1.0, mRing / 8.8);
+      const g = Math.min(10.5, Math.max(1.0, targetP98 / p98));
+      const scale = g / 0.95;
+      for (let i = 0; i < pcm.length; i++) {
+        pcm[i] = 0.95 * Math.tanh(pcm[i] * scale);
+      }
+    } else if (pk > 0.98) {
+      // 98.5th-percentile tanh soft-saturator prevents isolated OOD filter spikes
+      // from ducking the entire utterance while adding crisp hardware saturation
+      const p98 = Math.max(0.18, pct985());
+      const invDrive = 1.0 / (p98 * 1.15);
+      for (let i = 0; i < pcm.length; i++) {
+        pcm[i] = 0.95 * Math.tanh(pcm[i] * invDrive);
+      }
+    } else if (embedConfig && pk > 0.02 && pk < 0.72) {
+      const g = Math.min(3.5, 0.86 / pk);
+      for (let i = 0; i < pcm.length; i++) pcm[i] *= g;
+    }
   }
   const sr = result.sampling_rate || 24000;
   return { pcm, sr, dtype, device, embedTelemetry };

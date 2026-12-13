@@ -1,8 +1,8 @@
-# ROBOTVOICE — Information Architecture Specification
+# OLIVAW — Information Architecture Specification
 
 ## 1. Purpose & Core Architectural Principle
 
-**ROBOTVOICE** is a studio pipeline for authoring, extracting, auditioning, and exporting **Elektron Digitakt II–compatible single-cycle speech wavetables**.
+**OLIVAW** (*Open Linguistic Interpolation Voice-to-Audio Wavetable*) is a studio pipeline for authoring, extracting, auditioning, and exporting **Elektron Digitakt II–compatible single-cycle speech wavetables**.
 
 The Information Architecture (IA) separates the system into **five distinct pipeline stages** operating over **four core domain entities** (`Voice`, `Sample`, `Wavetable`, and `Audition Patch`) plus a **Hardware Handoff** boundary. Every screen, control group, and state indicator must reflect which stage it mutates, how expensive that stage is to recompute, and whether its parameters are **baked into the exported `.WAV`** or apply **only to browser preview**.
 

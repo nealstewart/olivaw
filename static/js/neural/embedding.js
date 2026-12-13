@@ -161,6 +161,9 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
   // 3. Direct Empirical Vocoder Distortion Faders
   const metallicRing = Number(cfg.metallicRing) || 0;
   if (Math.abs(metallicRing) > 1e-4) {
+    // Gently attenuate smooth human timbre carrier (up to 28%) as nullspace metallic comb dominates
+    const humanKeep = 1.0 - 0.28 * Math.min(1.0, Math.abs(metallicRing) / 10.5);
+    scaleInPlace(out, humanKeep, 0, HALF_DIM);
     axpy(out, METALLIC_VEC_128, metallicRing, HALF_DIM, 0, 0);
   }
 

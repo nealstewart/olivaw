@@ -20,7 +20,7 @@ export function createNeuralController({ stores, audio }, deps = {}) {
   } = deps;
 
   const savedEst = typeof localStorage !== 'undefined'
-    ? localStorage.getItem('robotvoice_est_infer_sec')
+    ? localStorage.getItem('olivaw_est_infer_sec')
     : null;
   let estInferSec = Number(savedEst) || 3.4;
   let rawPlayRaf = 0;
@@ -128,7 +128,7 @@ export function createNeuralController({ stores, audio }, deps = {}) {
                 const measured = (performance.now() - inferStartMs) / 1000;
                 if (measured > 0.3 && measured < 60) {
                   estInferSec = estInferSec * 0.4 + measured * 0.6;
-                  try { localStorage.setItem('robotvoice_est_infer_sec', estInferSec.toFixed(2)); } catch {}
+                  try { localStorage.setItem('olivaw_est_infer_sec', estInferSec.toFixed(2)); } catch {}
                 }
               }
               curPhase = 'extract';

@@ -1,7 +1,7 @@
 [workspace]
-name = "robotvoice"
+name = "olivaw"
 version = "0.2.0"
-description = "Digitakt II speech wavetable generator, browser WASM neural TTS & sequencer"
+description = "OLIVAW — Open Linguistic Interpolation Voice-to-Audio Wavetable (Digitakt II speech wavetable generator, browser WASM neural TTS & sequencer)"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
 

@@ -92,14 +92,30 @@ describe('neural-wt 256-D embedding synthesis & pitch-synchronous wavetable extr
       mutateVec: { x: 1.2, y: 1.1, z: 0, mag: Math.hypot(1.2, 1.1) },
       perturbScale: 3.5,
       prosodyScale: 1.0,
-      metallicRing: 2.2,
+      metallicRing: 8.8,
       slurAmount: 1.0,
       seed: 1337,
     };
     const freeOod = computeEmbeddingPreview({ voiceA: 'am_adam', embedConfig: { ...oodCfg, normLock: false } });
     const clampedOod = computeEmbeddingPreview({ voiceA: 'am_adam', embedConfig: { ...oodCfg, normLock: true } });
-    assert(norm(freeOod.style) > baseNorm * 1.15, 'normLock=false allows OOD norm growth');
+    assert(norm(freeOod.style) > baseNorm * 1.8, 'normLock=false allows super-metallic nullspace OOD norm growth');
     assertApprox(norm(clampedOod.style), baseNorm, 0.05, 'normLock=true clamps back to human sphere');
+
+    // Pure metallic DSP regime (+8.8) rotates timbre half dramatically away from base human carrier
+    const metalDsp = computeEmbeddingPreview({
+      voiceA: 'am_adam',
+      embedConfig: {
+        voiceWeights: [{ id: 'am_adam', weight: 1.0 }],
+        prosodyScale: 0.12,
+        metallicRing: 8.8,
+        slurAmount: 1.0,
+        mutateVec: { x: 0, y: 0, z: 0, mag: 0 },
+        perturbScale: 1.5,
+        normLock: false,
+      },
+    });
+    const metalCmp = compareEmbeddings(metalDsp.baseStyle, metalDsp.style);
+    assert(metalCmp.timbreSigma > 3.0 && metalCmp.angleDeg > 45, 'expected strong nullspace metallic timbre displacement');
 
     const cmp = compareEmbeddings(freeOod.baseStyle, freeOod.style);
     assert(cmp.deltaSigma > 0.5 && cmp.angleDeg > 5);

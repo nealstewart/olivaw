@@ -20,7 +20,7 @@ import { shortVoiceName, formatCustomVoiceLabel } from '../selectors.js';
 const REGIME_PRESETS = {
   human:    { prosodyScale: 1.0,   metallicRing: 0.0, slurAmount: 1.0  },
   robot:    { prosodyScale: 0.0,   metallicRing: 0.0, slurAmount: 1.0  },
-  metallic: { prosodyScale: 0.25,  metallicRing: 2.8, slurAmount: 1.0  },
+  metallic: { prosodyScale: 0.12,  metallicRing: 8.8, slurAmount: 1.0  },
   mumble:   { prosodyScale: 0.85,  metallicRing: 0.0, slurAmount: 2.45 },
   collapse: { prosodyScale: -0.25, metallicRing: 0.6, slurAmount: 1.35 },
 };
@@ -28,7 +28,7 @@ const REGIME_PRESETS = {
 const REGIME_STATUS = {
   human:    'REGIME: HUMAN 1.0× · NATURAL PROSODY & CLEAN TIMBRE',
   robot:    'REGIME: ROBOT MONOTONE (PROSODY CARRIER 0.0× · PITCH VARIANCE HALVED)',
-  metallic: 'REGIME: METALLIC DSP COMB RINGING (TAIL SVD +2.80 · FLAT PROSODY)',
+  metallic: 'REGIME: METALLIC DSP CYBORG RING (NULLSPACE SVD +8.8 · ROBOT PROSODY)',
   mumble:   'REGIME: SLURRED CONSONANT MUMBLE (TIMBRE OVERDRIVE 2.45×)',
   collapse: 'REGIME: TIME-WARPED PROSODY COLLAPSE (NEGATIVE CARRIER -0.25×)',
 };
@@ -166,7 +166,7 @@ export function createVoiceLabStore({ ui, speech, samples }) {
     let zoneCls = '';
     if (pScale < -0.05) {
       zoneText = 'PROSODY COLLAPSE'; zoneCls = 'mutant';
-    } else if (mRing >= 1.5) {
+    } else if (mRing >= 2.0) {
       zoneText = `METALLIC DSP (+${mRing.toFixed(1)})`; zoneCls = 'mutant';
     } else if (slur >= 1.85) {
       zoneText = `SLUR MUMBLE (${slur.toFixed(1)}×)`; zoneCls = 'mutant';

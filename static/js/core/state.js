@@ -1,5 +1,5 @@
 /**
- * Static studio constants and initial step factory for ROBOTVOICE.
+ * Static studio constants and initial step factory for OLIVAW.
  */
 
 export const PRESETS = Object.freeze([

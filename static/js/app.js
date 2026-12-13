@@ -1,5 +1,5 @@
 /**
- * Main entry point for ROBOTVOICE — Digitakt II Speech Wavetable Studio.
+ * Main entry point for OLIVAW — Open Linguistic Interpolation Voice-to-Audio Wavetable.
  *
  * Reactive Signal Architecture:
  *  - 7 domain signal stores (`ui`, `samples`, `speech`, `voiceLab`, `wt`, `synth`, `seq`)

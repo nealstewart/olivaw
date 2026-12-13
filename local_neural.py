@@ -1,4 +1,4 @@
-"""Native local Kokoro-82M ONNX inference engine for RobotVoice.
+"""Native local Kokoro-82M ONNX inference engine for OLIVAW.
 
 Supports:
   - N-voice qualitative constellation blending across all 54 US/UK/World voices
@@ -278,7 +278,9 @@ def _build_unified_style_row(
     # 3. Direct Empirical Vocoder Distortion Faders
     metallic_ring = float(cfg.get("metallicRing", 0.0))
     if abs(metallic_ring) > 1e-4:
-        out[:128] += metallic_ring * metal_vec
+        # Gently attenuate smooth human timbre carrier (up to 28%) as nullspace metallic comb dominates
+        human_keep = 1.0 - 0.28 * min(1.0, abs(metallic_ring) / 10.5)
+        out[:128] = out[:128] * human_keep + metallic_ring * metal_vec
 
     slur_amount = float(cfg.get("slurAmount", 1.0))
     if abs(slur_amount - 1.0) > 1e-4:
@@ -385,9 +387,24 @@ class LocalKokoroEngine:
             audio, sr = kokoro.create(phonemes, voice=v_key, speed=speed_clamped, lang=lang, is_phonemes=True)
 
         pcm = np.ascontiguousarray(audio, dtype=np.float32)
-        pk = float(np.max(np.abs(pcm))) if pcm.size > 0 else 0.0
-        if pk > 0.98:
-            pcm *= 0.96 / pk
+        if pcm.size > 0:
+            abs_pcm = np.abs(pcm)
+            pk = float(np.max(abs_pcm))
+            m_ring = abs(float((embed_config or {}).get("metallicRing", 0.0))) if isinstance(embed_config, dict) else 0.0
+            if m_ring > 0.1 and pk > 1e-4:
+                # High-Q nullspace metallic comb creates high crest factor & lower raw body level;
+                # drive 98.5th-percentile speech body to full loudness and soft-clip spikes via tanh!
+                p98 = max(1e-3, float(np.percentile(abs_pcm, 98.5)))
+                target_p98 = 0.48 + 0.08 * min(1.0, m_ring / 8.8)
+                g = min(10.5, max(1.0, target_p98 / p98))
+                pcm = (0.95 * np.tanh((pcm * g) / 0.95)).astype(np.float32)
+            elif pk > 0.98:
+                # 98.5th-percentile tanh soft-saturator prevents isolated OOD filter spikes
+                # from ducking the entire utterance while adding crisp hardware saturation!
+                p98 = max(0.18, float(np.percentile(abs_pcm, 98.5)))
+                pcm = (0.95 * np.tanh(pcm / (p98 * 1.15))).astype(np.float32)
+            elif embed_config and 0.02 < pk < 0.72:
+                pcm *= min(3.5, 0.86 / pk)
         infer_ms = (time.perf_counter() - t0) * 1000.0
         return pcm.tobytes(), int(sr), telemetry, infer_ms, key
 

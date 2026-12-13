@@ -35,9 +35,9 @@ export const topbarView = (studio) => {
   return html`
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand">
+        <div class="brand" title="Open Linguistic Interpolation Voice-to-Audio Wavetable">
           <span class="brand-led"></span>
-          <h1>ROBOTVOICE</h1>
+          <h1>OLIVAW</h1>
         </div>
 
         <div class="tab-group" role="tablist" aria-label="Studio Pages">
