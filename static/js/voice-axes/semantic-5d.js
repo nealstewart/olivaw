@@ -8,7 +8,7 @@ import {
   SEMANTIC_MEAN_256,
   SEMANTIC_AXES_5X256,
 } from '../voice-vectors.js';
-import { rowNormsSq, projectOntoAxes } from '../math/linalg.js';
+import { vec, mat } from '../math/linalg.js';
 
 export const GROUP_COLORS = {
   'US-M': '#7ea8d8',
@@ -20,7 +20,9 @@ export const GROUP_COLORS = {
 };
 
 const AXIS_INDICES_5D = [0, 1, 2, 3, 4];
-const AXIS_NORM_SQ = rowNormsSq(SEMANTIC_AXES_5X256, 5, 256);
+const SEMANTIC_AXES = mat(SEMANTIC_AXES_5X256, 5, 256);
+const SEMANTIC_MEAN = vec(SEMANTIC_MEAN_256);
+const AXIS_NORM_SQ = SEMANTIC_AXES.rowNormsSq();
 
 export function getVoicePos5D(meta) {
   return AXIS_INDICES_5D.map((k) => meta.coords[k] ?? 0);
@@ -31,7 +33,7 @@ export function getVoicePos5D(meta) {
  * [gender, accent, weight/brightness, prosodicEnergy, rhoticityF3].
  */
 export function project256ToSemantic5D(vec256) {
-  return projectOntoAxes(vec256, SEMANTIC_MEAN_256, SEMANTIC_AXES_5X256, 256, AXIS_INDICES_5D, AXIS_NORM_SQ);
+  return SEMANTIC_AXES.projectCentered(vec256, SEMANTIC_MEAN, AXIS_NORM_SQ);
 }
 
 /**

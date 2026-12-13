@@ -10,19 +10,17 @@ import {
   TIMBRE_TAIL_10X128,
 } from '../voice-vectors.js';
 import {
-  dot,
-  norm,
-  normSq,
-  scaleInPlace,
-  axpy,
-  lerpInPlace,
-  projectTangentUnit,
-  sliceStats,
+  Vec,
+  vec,
+  mat,
   orthonormalBasis,
 } from '../math/linalg.js';
 import { MODEL_ID, STYLE_DIM } from './config.js';
 
 const HALF_DIM = STYLE_DIM / 2; // 128: Timbre (0..127) | Prosody (128..255)
+const SEMANTIC_AXES = mat(SEMANTIC_AXES_5X256, 5, STYLE_DIM);
+const TIMBRE_TAIL = mat(TIMBRE_TAIL_10X128, 10, HALF_DIM);
+const METALLIC_VEC = vec(METALLIC_VEC_128);
 const VOICE_BIN_CACHE = new Map();
 
 export async function fetchVoiceBin(voiceId) {
@@ -63,14 +61,17 @@ function lookupVoiceRow(voiceId, rowIdx, binMap = null) {
  * 6. Optional Sphere Clamp (`cfg.normLock`).
  */
 export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap = null) {
-  const baseRef = new Float32Array(lookupVoiceRow(primaryVoice || 'am_adam', rowIdx, binMap));
+  const base = Vec.from(lookupVoiceRow(primaryVoice || 'am_adam', rowIdx, binMap));
+  const baseT = base.slice(0, HALF_DIM);
+  const baseP = base.slice(HALF_DIM, STYLE_DIM);
+
   if (!cfg) {
-    const tS = sliceStats(baseRef, 0, HALF_DIM);
-    const pS = sliceStats(baseRef, HALF_DIM, HALF_DIM);
+    const tS = baseT.stats();
+    const pS = baseP.stats();
     const nL2 = Math.hypot(tS.norm, pS.norm);
     return {
-      baseStyle: baseRef,
-      style: new Float32Array(baseRef),
+      baseStyle: base.data,
+      style: base.clone().data,
       telemetry: {
         sigmaTimbre: tS.sigma,
         sigmaProsody: pS.sigma,
@@ -81,7 +82,10 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
     };
   }
 
-  const out = new Float32Array(STYLE_DIM);
+  const out = Vec.zeros(STYLE_DIM);
+  const outT = out.slice(0, HALF_DIM);
+  const outP = out.slice(HALF_DIM, STYLE_DIM);
+
   const vwList = Array.isArray(cfg.voiceWeights) && cfg.voiceWeights.length
     ? cfg.voiceWeights
     : [{ id: primaryVoice || 'am_adam', weight: 1.0 }];
@@ -92,17 +96,17 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
     if (w <= 0) continue;
     const row = lookupVoiceRow(vw.id, rowIdx, binMap);
     if (!row) continue;
-    axpy(out, row, w, STYLE_DIM);
+    out.addScaled(row, w);
     wTotal += w;
   }
   if (wTotal > 0 && Math.abs(wTotal - 1) > 1e-4) {
-    scaleInPlace(out, 1 / wTotal, 0, STYLE_DIM);
+    out.scale(1 / wTotal);
   } else if (wTotal <= 0) {
-    out.set(baseRef);
+    out.set(base);
   }
 
-  const hullStatsT = sliceStats(out, 0, HALF_DIM);
-  const hullStatsP = sliceStats(out, HALF_DIM, HALF_DIM);
+  const hullStatsT = outT.stats();
+  const hullStatsP = outP.stats();
   const baseNorm = Math.hypot(hullStatsT.norm, hullStatsP.norm);
 
   const bias = Number(cfg.timbreProsodyBias) || 0.0; // -1 (timbre focus) .. +1 (prosody focus)
@@ -122,17 +126,17 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
   for (let ax = 0; ax < 5; ax++) {
     const c = extCoeffs[ax];
     if (Math.abs(c) < 1e-5) continue;
-    const off = ax * STYLE_DIM;
-    axpy(out, SEMANTIC_AXES_5X256, c * tBiasMult, HALF_DIM, 0, off);
-    axpy(out, SEMANTIC_AXES_5X256, c * pBiasMult, HALF_DIM, HALF_DIM, off + HALF_DIM);
+    const axis = SEMANTIC_AXES.row(ax);
+    outT.addScaled(axis.slice(0, HALF_DIM), c * tBiasMult);
+    outP.addScaled(axis.slice(HALF_DIM, STYLE_DIM), c * pBiasMult);
   }
 
   // Apply Timbre <-> Prosody split relative to primaryVoice even inside the hull when bias != 0
   if (Math.abs(bias) > 0.02) {
     if (bias < 0) {
-      lerpInPlace(out, baseRef, Math.min(1, -bias * 0.85), HALF_DIM, HALF_DIM);
+      outP.lerp(baseP, Math.min(1, -bias * 0.85));
     } else {
-      lerpInPlace(out, baseRef, Math.min(1, bias * 0.85), 0, HALF_DIM);
+      outT.lerp(baseT, Math.min(1, bias * 0.85));
     }
   }
 
@@ -152,10 +156,9 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
 
     for (let k = 0; k < 10; k++) {
       const coeff = tUnit * (mx * wTail[0][k] + my * wTail[1][k]);
-      axpy(out, TIMBRE_TAIL_10X128, coeff, HALF_DIM, 0, k * HALF_DIM);
+      outT.addScaled(TIMBRE_TAIL.row(k), coeff);
     }
-    axpy(out, pBasis[0], pUnit * mx, HALF_DIM, HALF_DIM, 0);
-    axpy(out, pBasis[1], pUnit * my, HALF_DIM, HALF_DIM, 0);
+    outP.addScaled(pBasis[0], pUnit * mx).addScaled(pBasis[1], pUnit * my);
   }
 
   // 3. Direct Empirical Vocoder Distortion Faders
@@ -163,43 +166,37 @@ export function buildUnifiedStyleVector(primaryVoice, rowIdx, cfg = null, binMap
   if (Math.abs(metallicRing) > 1e-4) {
     // Gently attenuate smooth human timbre carrier (up to 28%) as nullspace metallic comb dominates
     const humanKeep = 1.0 - 0.28 * Math.min(1.0, Math.abs(metallicRing) / 10.5);
-    scaleInPlace(out, humanKeep, 0, HALF_DIM);
-    axpy(out, METALLIC_VEC_128, metallicRing, HALF_DIM, 0, 0);
+    outT.scale(humanKeep).addScaled(METALLIC_VEC, metallicRing);
   }
 
   const slurAmount = Number(cfg.slurAmount ?? 1.0);
   if (Math.abs(slurAmount - 1.0) > 1e-4) {
-    scaleInPlace(out, slurAmount, 0, HALF_DIM);
+    outT.scale(slurAmount);
   }
 
   const prosodyScale = Number(cfg.prosodyScale ?? 1.0);
   if (Math.abs(prosodyScale - 1.0) > 1e-4) {
-    scaleInPlace(out, prosodyScale, HALF_DIM, HALF_DIM);
+    outP.scale(prosodyScale);
   }
 
   // 4. Optional Sphere Clamp (normLock === true): default OFF so OOD distortion actually overdrives!
   if (cfg.normLock === true) {
-    const newT = sliceStats(out, 0, HALF_DIM).norm;
-    const newP = sliceStats(out, HALF_DIM, HALF_DIM).norm;
-    if (newT > 1e-6) scaleInPlace(out, hullStatsT.norm / newT, 0, HALF_DIM);
-    if (newP > 1e-6) scaleInPlace(out, hullStatsP.norm / newP, HALF_DIM, HALF_DIM);
+    const newT = outT.norm();
+    const newP = outP.norm();
+    if (newT > 1e-6) outT.scale(hullStatsT.norm / newT);
+    if (newP > 1e-6) outP.scale(hullStatsP.norm / newP);
   }
 
-  let deltaSq = 0;
-  for (let i = 0; i < STYLE_DIM; i++) {
-    const d = out[i] - baseRef[i];
-    deltaSq += d * d;
-  }
   const avgSigma = (hullStatsT.sigma + hullStatsP.sigma) * 0.5;
-  const deltaRms = Math.sqrt(deltaSq / STYLE_DIM);
+  const deltaRms = out.rmsDist(base);
 
   return {
-    baseStyle: baseRef,
-    style: out,
+    baseStyle: base.data,
+    style: out.data,
     telemetry: {
       sigmaTimbre: hullStatsT.sigma,
       sigmaProsody: hullStatsP.sigma,
-      normL2: norm(out, 0, STYLE_DIM),
+      normL2: out.norm(),
       baseNormL2: baseNorm,
       deltaSigma: deltaRms / Math.max(1e-6, avgSigma),
     },
@@ -219,33 +216,26 @@ export function computeEmbeddingPreview({ voiceA = 'am_adam', embedConfig = null
  * L2 distance, cosine similarity, angular separation in degrees, and per-dim delta.
  */
 export function compareEmbeddings(refVec, curVec) {
-  const delta = new Float32Array(STYLE_DIM);
-  const tRef = sliceStats(refVec, 0, HALF_DIM);
-  const pRef = sliceStats(refVec, HALF_DIM, HALF_DIM);
+  const ref = vec(refVec);
+  const cur = vec(curVec);
+  const tRef = ref.slice(0, HALF_DIM).stats();
+  const pRef = ref.slice(HALF_DIM, STYLE_DIM).stats();
   const avgSigma = Math.max(1e-6, (tRef.sigma + pRef.sigma) * 0.5);
 
-  for (let i = 0; i < STYLE_DIM; i++) {
-    delta[i] = curVec[i] - refVec[i];
-  }
+  const delta = cur.clone().sub(ref);
+  const deltaT = delta.slice(0, HALF_DIM);
+  const deltaP = delta.slice(HALF_DIM, STYLE_DIM);
 
-  const sumSqT = normSq(delta, 0, HALF_DIM);
-  const sumSqP = normSq(delta, HALF_DIM, HALF_DIM);
-  const l2Dist = Math.sqrt(sumSqT + sumSqP);
-  const rmsTotal = Math.sqrt((sumSqT + sumSqP) / STYLE_DIM);
-  const rmsT = Math.sqrt(sumSqT / HALF_DIM);
-  const rmsP = Math.sqrt(sumSqP / HALF_DIM);
-
-  const denom = Math.sqrt(normSq(refVec, 0, STYLE_DIM) * normSq(curVec, 0, STYLE_DIM)) || 1;
-  const cosSim = Math.max(-1, Math.min(1, dot(refVec, curVec, 0, STYLE_DIM) / denom));
+  const cosSim = ref.cosineSim(cur);
   const angleDeg = (Math.acos(cosSim) * 180) / Math.PI;
 
   return {
-    delta,
+    delta: delta.data,
     refSigma: avgSigma,
-    deltaSigma: rmsTotal / avgSigma,
-    timbreSigma: rmsT / Math.max(1e-6, tRef.sigma),
-    prosodySigma: rmsP / Math.max(1e-6, pRef.sigma),
-    l2Dist,
+    deltaSigma: delta.rms() / avgSigma,
+    timbreSigma: deltaT.rms() / Math.max(1e-6, tRef.sigma),
+    prosodySigma: deltaP.rms() / Math.max(1e-6, pRef.sigma),
+    l2Dist: delta.norm(),
     cosSim,
     angleDeg,
   };
@@ -256,29 +246,25 @@ export function compareEmbeddings(refVec, curVec) {
  * (X = Timbre 0..127 tangent axis, Y = Prosody 128..255 tangent axis).
  */
 export function projectEmbeddings2D(originVec, items, seed = 1337) {
+  const origin = vec(originVec);
   const tBasis = orthonormalBasis(3, HALF_DIM, seed + 101);
   const pBasis = orthonormalBasis(3, HALF_DIM, seed + 202);
 
-  const u1 = new Float32Array(STYLE_DIM);
-  const u2 = new Float32Array(STYLE_DIM);
   // Use only symmetric bipolar axes (0 and 1, excluding the one-sided z-pole axis 2)
-  axpy(u1, tBasis[0], 1.0, HALF_DIM, 0, 0);
-  axpy(u1, tBasis[1], 0.55, HALF_DIM, 0, 0);
-  axpy(u2, pBasis[0], 1.0, HALF_DIM, HALF_DIM, 0);
-  axpy(u2, pBasis[1], 0.55, HALF_DIM, HALF_DIM, 0);
+  const u1 = Vec.zeros(STYLE_DIM);
+  const u2 = Vec.zeros(STYLE_DIM);
+  u1.slice(0, HALF_DIM)
+    .addScaled(tBasis[0], 1.0)
+    .addScaled(tBasis[1], 0.55)
+    .projectTangentUnit(origin.slice(0, HALF_DIM));
+  u2.slice(HALF_DIM, STYLE_DIM)
+    .addScaled(pBasis[0], 1.0)
+    .addScaled(pBasis[1], 0.55)
+    .projectTangentUnit(origin.slice(HALF_DIM, STYLE_DIM));
 
-  projectTangentUnit(u1, originVec, 0, HALF_DIM);
-  projectTangentUnit(u2, originVec, HALF_DIM, HALF_DIM);
-
+  const diff = Vec.zeros(STYLE_DIM);
   return items.map((item) => {
-    const v = item.vec;
-    let x = 0;
-    let y = 0;
-    for (let i = 0; i < STYLE_DIM; i++) {
-      const d = v[i] - originVec[i];
-      x += d * u1[i];
-      y += d * u2[i];
-    }
-    return { ...item, x, y };
+    diff.set(item.vec).sub(origin);
+    return { ...item, x: diff.dot(u1), y: diff.dot(u2) };
   });
 }

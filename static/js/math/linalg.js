@@ -168,3 +168,179 @@ export function orthonormalBasis(count, dim, seed) {
   }
   return vecs;
 }
+
+const rawData = (v) => (v instanceof Vec ? v.data : v);
+
+/**
+ * Zero-copy vector view over a `Float32Array`.
+ * Sub-views (`slice`) share the underlying buffer via `subarray()`, allowing readable
+ * chained linear algebra without offset bookkeeping or inner-loop allocations.
+ */
+export class Vec {
+  constructor(data) {
+    if (data instanceof Vec) {
+      this.data = data.data;
+    } else if (data instanceof Float32Array) {
+      this.data = data;
+    } else if (typeof data === 'number') {
+      this.data = new Float32Array(data);
+    } else {
+      this.data = Float32Array.from(data);
+    }
+  }
+
+  static zeros(len) {
+    return new Vec(new Float32Array(len));
+  }
+
+  static from(src) {
+    return new Vec(new Float32Array(rawData(src)));
+  }
+
+  get length() {
+    return this.data.length;
+  }
+
+  clone() {
+    return new Vec(new Float32Array(this.data));
+  }
+
+  /** Zero-copy sub-vector view `[start, end)` backed by the same `ArrayBuffer`. */
+  slice(start, end = this.data.length) {
+    return new Vec(this.data.subarray(start, end));
+  }
+
+  set(src) {
+    this.data.set(rawData(src));
+    return this;
+  }
+
+  scale(scalar) {
+    scaleInPlace(this.data, scalar, 0, this.data.length);
+    return this;
+  }
+
+  normalize() {
+    normalizeInPlace(this.data, 0, this.data.length);
+    return this;
+  }
+
+  /** In-place AXPY: `this += alpha * other`. */
+  addScaled(other, alpha = 1) {
+    axpy(this.data, rawData(other), alpha, this.data.length);
+    return this;
+  }
+
+  /** In-place subtraction: `this -= other`. */
+  sub(other) {
+    const a = this.data;
+    const b = rawData(other);
+    for (let i = 0; i < a.length; i++) a[i] -= b[i];
+    return this;
+  }
+
+  /** In-place linear interpolation: `this = this * (1 - t) + target * t`. */
+  lerp(target, t) {
+    lerpInPlace(this.data, rawData(target), t, 0, this.data.length);
+    return this;
+  }
+
+  /** Project `this` orthogonal to `ref` and normalize to unit L2 norm in place. */
+  projectTangentUnit(ref) {
+    projectTangentUnit(this.data, rawData(ref), 0, this.data.length);
+    return this;
+  }
+
+  dot(other) {
+    return dot(this.data, rawData(other), 0, this.data.length);
+  }
+
+  normSq() {
+    return normSq(this.data, 0, this.data.length);
+  }
+
+  norm() {
+    return norm(this.data, 0, this.data.length);
+  }
+
+  rms() {
+    return Math.sqrt(this.normSq() / this.data.length);
+  }
+
+  distSq(other) {
+    const a = this.data;
+    const b = rawData(other);
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) {
+      const d = a[i] - b[i];
+      sum += d * d;
+    }
+    return sum;
+  }
+
+  dist(other) {
+    return Math.sqrt(this.distSq(other));
+  }
+
+  rmsDist(other) {
+    return Math.sqrt(this.distSq(other) / this.data.length);
+  }
+
+  cosineSim(other) {
+    const b = rawData(other);
+    const denom = Math.sqrt(this.normSq() * normSq(b, 0, this.data.length)) || 1;
+    return Math.max(-1, Math.min(1, this.dot(b) / denom));
+  }
+
+  cosineAngleDeg(other) {
+    return cosineAngleDeg(this.data, rawData(other), this.data.length);
+  }
+
+  stats() {
+    return sliceStats(this.data, 0, this.data.length);
+  }
+}
+
+/**
+ * Zero-copy row-major matrix view (`rows x cols`) over a flat `Float32Array`.
+ */
+export class Mat {
+  constructor(data, rows, cols) {
+    this.data = data instanceof Float32Array ? data : Float32Array.from(data);
+    this.rows = rows;
+    this.cols = cols;
+  }
+
+  /** Zero-copy `Vec` view of row `r`. */
+  row(r) {
+    const off = r * this.cols;
+    return new Vec(this.data.subarray(off, off + this.cols));
+  }
+
+  rowNormsSq() {
+    return rowNormsSq(this.data, this.rows, this.cols);
+  }
+
+  /** Matrix-vector product `M * v` -> `Float32Array(rows)`. */
+  matVec(v) {
+    const src = rawData(v);
+    const out = new Float32Array(this.rows);
+    for (let r = 0; r < this.rows; r++) {
+      out[r] = this.row(r).dot(src);
+    }
+    return out;
+  }
+
+  /**
+   * Project `(v - mean)` onto each row of `this`, normalized by `rowNormsSq`
+   * (computed automatically if omitted).
+   */
+  projectCentered(v, mean, normsSq = null) {
+    const rns = normsSq || this.rowNormsSq();
+    const indices = Array.from({ length: this.rows }, (_, i) => i);
+    return projectOntoAxes(rawData(v), rawData(mean), this.data, this.cols, indices, rns);
+  }
+}
+
+export const vec = (data) => (data instanceof Vec ? data : new Vec(data));
+export const mat = (data, rows, cols) => new Mat(data, rows, cols);

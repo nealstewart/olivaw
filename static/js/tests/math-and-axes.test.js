@@ -24,6 +24,10 @@ import {
   rowNormsSq,
   projectOntoAxes,
   orthonormalBasis,
+  Vec,
+  Mat,
+  vec,
+  mat,
 } from '../math/linalg.js';
 import {
   vec3Dot,
@@ -114,6 +118,43 @@ describe('math/linalg N-D vector & matrix primitives', () => {
         assertApprox(dot(basis[i], basis[j]), 0, 1e-4, `basis[${i}] ⊥ basis[${j}]`);
       }
     }
+  });
+
+  it('supports zero-copy Vec and Mat views with chained operations', () => {
+    const v = Vec.zeros(6);
+    const left = v.slice(0, 3);
+    const right = v.slice(3, 6);
+
+    left.set([1, 2, 3]).scale(2);
+    right.addScaled([10, 20, 30], 0.5);
+
+    // Zero-copy guarantee: mutating sub-views updates the parent buffer directly
+    assertApprox(v.data[0], 2, 1e-5);
+    assertApprox(v.data[2], 6, 1e-5);
+    assertApprox(v.data[3], 5, 1e-5);
+    assertApprox(v.data[5], 15, 1e-5);
+
+    const cloned = left.clone().sub([2, 4, 6]);
+    assertApprox(cloned.norm(), 0, 1e-5, 'clone must not alias parent buffer');
+    assertApprox(left.norm(), Math.hypot(2, 4, 6), 1e-5);
+    assertApprox(left.dist([2, 4, 3]), 3, 1e-5);
+    assertApprox(left.rmsDist([2, 4, 3]), Math.sqrt(9 / 3), 1e-5);
+    assertApprox(vec([1, 0, 0]).cosineSim([0, 1, 0]), 0, 1e-5);
+    assertApprox(vec([1, 0, 0]).cosineAngleDeg([0, 1, 0]), 90, 1e-4);
+
+    const M = mat([
+      2, 0, 0,
+      0, 3, 4,
+    ], 2, 3);
+    assert(M instanceof Mat);
+    assertApprox(M.row(1).norm(), 5, 1e-5);
+    const mv = M.matVec([3, 1, 2]);
+    assertApprox(mv[0], 6, 1e-5);
+    assertApprox(mv[1], 11, 1e-5);
+
+    const proj = M.projectCentered([5, 3, 4], [1, 0, 0]);
+    assertApprox(proj[0], 2.0, 1e-5);
+    assertApprox(proj[1], 1.0, 1e-5);
   });
 });
 
