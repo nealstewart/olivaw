@@ -3,6 +3,7 @@
  */
 
 import { PHONEMES } from '../phonemes.js';
+import { TWO_PI, SEMITONES_PER_OCTAVE, DSP_HELPER_CFG } from './constants.js';
 
 // Deterministic PRNG (Mulberry32) so consonant noise frames are reproducible per phoneme/frame
 export function mulberry32(seed) {
@@ -66,8 +67,8 @@ export function buildFrameTimeline(phonemeList, numFrames, smoothing) {
     // Diphthong glide across the phoneme span
     const f = p.f.slice();
     if (p.f2) {
-      const glide = smoothstep(0.15, 0.85, localT);
-      for (let k = 0; k < 4; k++) {
+      const glide = smoothstep(DSP_HELPER_CFG.diphthongGlideStart, DSP_HELPER_CFG.diphthongGlideEnd, localT);
+      for (let k = 0; k < DSP_HELPER_CFG.formantCount; k++) {
         f[k] = p.f[k] + (p.f2[k] - p.f[k]) * glide;
       }
     }
@@ -102,7 +103,7 @@ export function buildFrameTimeline(phonemeList, numFrames, smoothing) {
   }
 
   // Coarticulation smoothing pass (Gaussian-like neighbor blend on formants/amp)
-  const radius = Math.round(smoothing * 4);
+  const radius = Math.round(smoothing * DSP_HELPER_CFG.coarticulationMaxRadius);
   if (radius <= 0) return { timeline: raw, spans };
 
   const smoothed = new Array(numFrames);
@@ -118,7 +119,7 @@ export function buildFrameTimeline(phonemeList, numFrames, smoothing) {
       amp: 0,
     };
     let wSum = 0;
-    const sigma = Math.max(0.6, smoothing * 2.1);
+    const sigma = Math.max(DSP_HELPER_CFG.coarticulationMinSigma, smoothing * DSP_HELPER_CFG.coarticulationSigmaScale);
 
     for (let d = -radius; d <= radius; d++) {
       const j = Math.max(0, Math.min(numFrames - 1, i + d));
@@ -172,21 +173,22 @@ export function conditionFrame(buf, targetAmp) {
     if (a > peak) peak = a;
   }
   const rms = Math.sqrt(sumSq / N);
-  if (peak < 1e-7 || rms < 1e-7) {
+  if (peak < DSP_HELPER_CFG.conditionMinSignal || rms < DSP_HELPER_CFG.conditionMinSignal) {
     buf.fill(0);
     return buf;
   }
 
   // Blend RMS and peak normalization so thin/bright vowels don't get crushed
-  const scale = (targetAmp / (0.65 * rms + 0.35 * peak)) * 0.52;
+  const scale = (targetAmp / (DSP_HELPER_CFG.conditionRmsWeight * rms + DSP_HELPER_CFG.conditionPeakWeight * peak))
+    * DSP_HELPER_CFG.conditionHeadroom;
   for (let i = 0; i < N; i++) {
     buf[i] *= scale;
   }
 
   // 3. Soft edge taper at the extreme 2 samples to guarantee exact 0.0 boundary continuity
   buf[0] *= 0.0;
-  buf[1] *= 0.5;
-  buf[N - 1] *= 0.25;
+  buf[1] *= DSP_HELPER_CFG.edgeTaperSecondSample;
+  buf[N - 1] *= DSP_HELPER_CFG.edgeTaperLastSample;
 
   return buf;
 }
@@ -195,23 +197,23 @@ export function conditionFrame(buf, targetAmp) {
  * Evaluate parallel vocal-tract formant spectral magnitude at frequency freqHz.
  */
 export function formantResponse(freqHz, f, b, brightness) {
+  const C = DSP_HELPER_CFG;
   let resp = 0;
-  const weights = [1.0, 0.85, 0.52, 0.28];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < C.formantCount; k++) {
     const fk = f[k];
-    const bk = b[k] * (1.08 - 0.35 * brightness);
-    const diff = (freqHz - fk) / Math.max(30, bk * 0.65);
-    resp += weights[k] / (1.0 + diff * diff);
+    const bk = b[k] * (C.formantBwBase - C.formantBwBrightScale * brightness);
+    const diff = (freqHz - fk) / Math.max(C.minFormantBwHz, bk * C.formantBwScale);
+    resp += C.formantWeights[k] / (1.0 + diff * diff);
   }
   // Glottal spectral tilt (brightness shifts roll-off)
-  const tiltExp = 1.35 - 0.85 * brightness;
-  const tilt = 1.0 / Math.pow(1.0 + freqHz / 650, tiltExp);
+  const tiltExp = C.spectralTiltExpBase - C.spectralTiltExpBright * brightness;
+  const tilt = 1.0 / Math.pow(1.0 + freqHz / C.spectralTiltKneeHz, tiltExp);
   return resp * tilt;
 }
 
 /** Pitch-shift a frame's formant frequencies by `shiftSemitones`, clamped to `maxHz`. */
 export function shiftFormants(frame, shiftSemitones, maxHz) {
-  const shift = Math.pow(2, shiftSemitones / 12);
+  const shift = Math.pow(2, shiftSemitones / SEMITONES_PER_OCTAVE);
   const f = frame.f.map((v) => Math.min(maxHz, v * shift));
   return { shift, f };
 }
@@ -227,7 +229,7 @@ export function fillCycle(length, sampleFn) {
 
 /** Accumulate a single harmonic sinusoid into `buf`: `buf[n] += amp * sin(2π * h * n / period + phase)`. */
 export function addHarmonic(buf, harmonic, amp, phase = 0, period = buf.length) {
-  const w = (2 * Math.PI * harmonic) / period;
+  const w = (TWO_PI * harmonic) / period;
   for (let n = 0; n < buf.length; n++) {
     buf[n] += amp * Math.sin(w * n + phase);
   }
@@ -275,7 +277,7 @@ export function resamplePeriodic(src, targetLen, stairMix = 0) {
 
 /** Design a constant-peak-gain biquad bandpass filter at `fc` Hz with quality factor `q`. */
 export function designBandpassBiquad(fc, q, gain, sampleRate) {
-  const w0 = (2 * Math.PI * fc) / sampleRate;
+  const w0 = (TWO_PI * fc) / sampleRate;
   const alpha = Math.sin(w0) / (2 * q);
   const a0 = 1 + alpha;
   return {
@@ -324,7 +326,7 @@ export function formantAutocorrelation(f, b, brightness, order, specPts, maxHz) 
       r[lag] += pow * Math.cos(w * lag);
     }
   }
-  r[0] = Math.max(r[0], 1e-8) * 1.02;
+  r[0] = Math.max(r[0], DSP_HELPER_CFG.autocorrFloor) * DSP_HELPER_CFG.autocorrWhiteNoiseBoost;
   return r;
 }
 
