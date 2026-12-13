@@ -39,7 +39,7 @@ describe('phonemes G2P & ARPAbet round-trip', () => {
 describe('speech-dsp synthetic wavetable generation', () => {
   it('generates normalized finite wavetables with exact Digitakt II geometry across algorithms', () => {
     const phonemes = textToPhonemes('digitakt');
-    for (const algo of [ALGORITHMS[0].id, ALGORITHMS[1].id, ALGORITHMS[2].id]) {
+    for (const algo of ALGORITHMS.map((a) => a.id)) {
       const wt = generateSpeechWavetable({
         phonemes,
         algorithm: algo,

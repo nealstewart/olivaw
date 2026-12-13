@@ -208,3 +208,143 @@ export function formantResponse(freqHz, f, b, brightness) {
   const tilt = 1.0 / Math.pow(1.0 + freqHz / 650, tiltExp);
   return resp * tilt;
 }
+
+/** Pitch-shift a frame's formant frequencies by `shiftSemitones`, clamped to `maxHz`. */
+export function shiftFormants(frame, shiftSemitones, maxHz) {
+  const shift = Math.pow(2, shiftSemitones / 12);
+  const f = frame.f.map((v) => Math.min(maxHz, v * shift));
+  return { shift, f };
+}
+
+/** Allocate and populate a `Float32Array(length)` via `sampleFn(n, u)` where `u = n / length`. */
+export function fillCycle(length, sampleFn) {
+  const buf = new Float32Array(length);
+  for (let n = 0; n < length; n++) {
+    buf[n] = sampleFn(n, n / length);
+  }
+  return buf;
+}
+
+/** Accumulate a single harmonic sinusoid into `buf`: `buf[n] += amp * sin(2π * h * n / period + phase)`. */
+export function addHarmonic(buf, harmonic, amp, phase = 0, period = buf.length) {
+  const w = (2 * Math.PI * harmonic) / period;
+  for (let n = 0; n < buf.length; n++) {
+    buf[n] += amp * Math.sin(w * n + phase);
+  }
+}
+
+/** Maximum absolute sample value in `buf`. */
+export function peakAbs(buf) {
+  let peak = 0;
+  for (let n = 0; n < buf.length; n++) {
+    const a = Math.abs(buf[n]);
+    if (a > peak) peak = a;
+  }
+  return peak;
+}
+
+/** Rotate a periodic cycle buffer to start at its nearest rising zero-crossing. */
+export function rotateToRisingZero(buf) {
+  const N = buf.length;
+  let bestZero = 0;
+  for (let n = 1; n < N; n++) {
+    if (buf[n - 1] <= 0 && buf[n] > 0) {
+      bestZero = n;
+      break;
+    }
+  }
+  if (bestZero === 0) return buf;
+  return fillCycle(N, (n) => buf[(n + bestZero) % N]);
+}
+
+/**
+ * Periodically resample `src` to `targetLen` samples, optionally blending
+ * linear interpolation with zero-order-hold staircase (`stairMix` in 0..1).
+ */
+export function resamplePeriodic(src, targetLen, stairMix = 0) {
+  const srcLen = src.length;
+  return fillCycle(targetLen, (i) => {
+    const pos = (i / targetLen) * srcLen;
+    const i0 = Math.floor(pos) % srcLen;
+    const i1 = (i0 + 1) % srcLen;
+    const frac = pos - Math.floor(pos);
+    const lin = src[i0] * (1 - frac) + src[i1] * frac;
+    return stairMix > 0 ? lin * (1 - stairMix) + src[i0] * stairMix : lin;
+  });
+}
+
+/** Design a constant-peak-gain biquad bandpass filter at `fc` Hz with quality factor `q`. */
+export function designBandpassBiquad(fc, q, gain, sampleRate) {
+  const w0 = (2 * Math.PI * fc) / sampleRate;
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (alpha * q) / a0,
+    b2: (-alpha * q) / a0,
+    a1: (-2 * Math.cos(w0)) / a0,
+    a2: (1 - alpha) / a0,
+    x1: 0, x2: 0, y1: 0, y2: 0,
+    gain,
+  };
+}
+
+/** Drive a parallel bank of biquad filters with periodic `exc` for `warmupCycles`, returning the final cycle. */
+export function runBiquadBank(exc, filters, warmupCycles) {
+  const N = exc.length;
+  const totalSamples = N * warmupCycles;
+  const captureStart = totalSamples - N;
+  const out = new Float32Array(N);
+
+  for (let i = 0; i < totalSamples; i++) {
+    const x = exc[i % N];
+    let sum = 0;
+    for (let k = 0; k < filters.length; k++) {
+      const flt = filters[k];
+      const y = flt.b0 * x + flt.b2 * flt.x2 - flt.a1 * flt.y1 - flt.a2 * flt.y2;
+      flt.x2 = flt.x1;
+      flt.x1 = x;
+      flt.y2 = flt.y1;
+      flt.y1 = y;
+      sum += y * flt.gain;
+    }
+    if (i >= captureStart) out[i - captureStart] = sum;
+  }
+  return out;
+}
+
+/** Compute autocorrelation lags `r[0..order]` of a target formant power spectrum up to `maxHz`. */
+export function formantAutocorrelation(f, b, brightness, order, specPts, maxHz) {
+  const r = new Float64Array(order + 1);
+  for (let m = 0; m < specPts; m++) {
+    const freq = ((m + 0.5) / specPts) * maxHz;
+    const mag = formantResponse(freq, f, b, brightness);
+    const pow = mag * mag;
+    const w = (Math.PI * (m + 0.5)) / specPts;
+    for (let lag = 0; lag <= order; lag++) {
+      r[lag] += pow * Math.cos(w * lag);
+    }
+  }
+  r[0] = Math.max(r[0], 1e-8) * 1.02;
+  return r;
+}
+
+/** Solve Levinson-Durbin recursion for tube reflection coefficients `k[0..order-1]`, clamped to `±maxAbsK`. */
+export function levinsonDurbinReflections(r, order, maxAbsK = 0.91) {
+  const a = new Float64Array(order + 1);
+  const aPrev = new Float64Array(order + 1);
+  const refl = new Float64Array(order);
+  a[0] = 1.0;
+  let err = r[0];
+
+  for (let m = 1; m <= order; m++) {
+    let acc = r[m];
+    for (let j = 1; j < m; j++) acc += a[j] * r[m - j];
+    const km = Math.max(-maxAbsK, Math.min(maxAbsK, -acc / (err + 1e-12)));
+    refl[m - 1] = km;
+    aPrev.set(a);
+    a[m] = km;
+    for (let j = 1; j < m; j++) a[j] = aPrev[j] + km * aPrev[m - j];
+    err *= 1.0 - km * km;
+  }
+  return refl;
+}
