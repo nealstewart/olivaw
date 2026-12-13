@@ -27,13 +27,17 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Add .nojekyll
-        run: touch static/.nojekyll
+      - name: Stage static site (exclude 20 MB local-only ORT WASM)
+        run: |
+          mkdir -p _site
+          cp -r static/* _site/
+          rm -rf _site/ort
+          touch _site/.nojekyll
 
       - name: Upload static artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: static
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment
