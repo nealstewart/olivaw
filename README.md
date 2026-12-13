@@ -2,6 +2,8 @@
 
 Interactive Digitakt II speech wavetable studio that synthesizes **Elektron Digitakt II-compatible single-cycle wavetables** that simulate speech when scanned forward by an LFO.
 
+**Live web app:** https://nealstewart.github.io/olivaw/ (runs 100% client-side in browser WASM / WebGPU)
+
 ## Quickstart (Pixi + Python)
 
 ```bash
