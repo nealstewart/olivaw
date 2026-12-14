@@ -1,10 +1,12 @@
-# OLIVAW Direct DSP Speech Algorithms
+# OLIVAW Speech Synthesis Methods
 
 ## 1. Purpose
 
-This document describes the seven direct DSP algorithms in `static/js/dsp/algorithms/`. These algorithms synthesize single-cycle [wavetables](https://en.wikipedia.org/wiki/Wavetable_synthesis) for the Elektron Digitakt II directly from a [phoneme](https://en.wikipedia.org/wiki/Phoneme) timeline.
+This document describes the speech synthesis methods in OLIVAW: the seven direct DSP engines in `static/js/dsp/algorithms/` and the neural text-to-speech engine in `static/js/neural/`.
 
-Each section explains how an algorithm works, how OLIVAW uses it, and where it came from.
+The direct DSP engines build single-cycle [wavetables](https://en.wikipedia.org/wiki/Wavetable_synthesis) for the Elektron Digitakt II straight from a [phoneme](https://en.wikipedia.org/wiki/Phoneme) timeline. The neural engine synthesizes 24 kHz [PCM](https://en.wikipedia.org/wiki/Pulse-code_modulation) speech that feeds the eight wavetable extractors in [wavetable-extractors.md](wavetable-extractors.md).
+
+Each section explains how a method works, how OLIVAW uses it, and where it came from.
 
 ---
 
@@ -153,3 +155,39 @@ John L. Kelly Jr. and Carol C. Lochbaum invented the vocal-tract lattice at Bell
 - Kelly, J. L., & Lochbaum, C. C. (1962). "Speech synthesis." *Proceedings of the 4th International Congress on Acoustics*, G42, 1–4.
 - Rosenberg, A. E. (1971). "Effect of glottal pulse shape on the quality of natural vowels." *Journal of the Acoustical Society of America*, 49(2B), 583–590.
 - Markel, J. D., & Gray, A. H. (1976). *Linear Prediction of Speech*. Springer-Verlag, Berlin.
+
+---
+
+## 5. Neural Speech Synthesis
+
+### 5.1 Kokoro-82M (StyleTTS 2 + iSTFTNet)
+
+**What it does**
+Kokoro-82M is a compact, 82-million-parameter [neural network](https://en.wikipedia.org/wiki/Neural_network_(machine_learning)) text-to-speech model. It pairs a StyleTTS 2 acoustic model with an iSTFTNet neural [vocoder](https://en.wikipedia.org/wiki/Vocoder). Instead of generating audio one sample at a time, the model predicts duration, pitch, energy, and short-time spectral frames in parallel, then converts those frames into a 24 kHz waveform with an inverse [STFT](https://en.wikipedia.org/wiki/Short-time_Fourier_transform).
+
+**How OLIVAW uses it**
+OLIVAW runs Kokoro-82M in [ONNX](https://en.wikipedia.org/wiki/Open_Neural_Network_Exchange) format either in the browser via [WebAssembly](https://en.wikipedia.org/wiki/WebAssembly) / [WebGPU](https://en.wikipedia.org/wiki/WebGPU) (`static/js/neural/kokoro-runtime.js`) or on the local Python server (`local_neural.py`). It converts input text into IPA phonemes using six dialect and R-articulation modes, synthesizes 24 kHz mono PCM audio conditioned on a 256-dimensional voice vector, and sends that audio to [wavetable-extractors.md](wavetable-extractors.md) to build Digitakt II slices.
+
+**Origin**
+Yinghao Aaron Li, Cong Han, Vinay Raghavan, Gavin Mischler, and Nima Mesgarani introduced StyleTTS 2 at Columbia University in 2023 (NeurIPS). Takuhiro Kaneko, Kou Tanaka, Hirokazu Kameoka, and Shogo Seki at NTT introduced the iSTFTNet vocoder in 2022 (ICASSP). Hexgrad released Kokoro-82M as an open-weight model in 2024–2025.
+
+**References**
+- Kaneko, T., Tanaka, K., Kameoka, H., & Seki, S. (2022). "iSTFTNet: Fast and Lightweight Mel-Spectrogram Vocoder Incorporating Inverse Short-Time Fourier Transform." *Proceedings of IEEE ICASSP 2022*, 6207–6211.
+- Li, Y. A., Han, C., Raghavan, V., Mischler, G., & Mesgarani, N. (2023). "StyleTTS 2: Towards Human-Level Text-to-Speech through Style Diffusion and Adversarial Training with Large Speech Language Models." *Advances in Neural Information Processing Systems (NeurIPS 2023)*.
+
+---
+
+### 5.2 256-D Voice Lab (Semantic Interpolation & SVD Mutation)
+
+**What it does**
+Kokoro-82M controls speaker identity and delivery through a 256-dimensional style vector: dimensions `0..127` encode acoustic timbre and dimensions `128..255` encode prosody and rhythm. Because similar voices cluster smoothly in this vector space, linear combinations blend speakers and orthogonal axes shift traits such as gender, accent, brightness, energy, and rhoticity. Extrapolating beyond the human voice hull or injecting energy along low-variance [SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) directions pushes the neural vocoder into metallic, robotic, and alien timbres.
+
+**How OLIVAW uses it**
+In `static/js/neural/embedding.js` and `static/js/voice-axes/semantic-5d.js`, OLIVAW loads 54 precomputed voice vectors, five orthogonal semantic axes, and ten tail singular vectors (`Vt[18..27]`) built offline by `tools/build_voice_vectors.py`. Users blend voices and extrapolate along the 5D axes, inject nullspace **Alien Mutate** and **Metallic Ring** vectors into the timbre half, and scale the prosody half (`0.0×` for **Robot Monotone**, `< 0` for **Time-Warp**, or overdrive timbre for **Slur/Mumble**).
+
+**Origin**
+Continuous speaker-embedding interpolation grew out of neural speaker-verification and multi-speaker TTS systems such as d-vectors (Variani et al., 2014), Global Style Tokens (Wang et al., 2018), and StyleTTS (Li et al., 2022). OLIVAW applies classical orthogonal projection and [principal component / SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) analysis to Kokoro-82M's 256-D style space for real-time sound design.
+
+**References**
+- Variani, E., Lei, X., McDermott, E., Lopez Moreno, I., & Gonzalez-Dominguez, J. (2014). "Deep neural networks for small footprint text-dependent speaker verification." *Proceedings of IEEE ICASSP 2014*, 4052–4056.
+- Wang, Y., Stanton, D., Zhang, Y., Skerry-Ryan, R., Battenberg, E., Shor, J., Xiao, Y., Ren, F., Jia, Y., & Saurous, R. A. (2018). "Style Tokens: Unsupervised Style Modeling, Control and Transfer in End-to-End Speech Synthesis." *Proceedings of ICML 2018*, 5180–5189.

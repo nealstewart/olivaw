@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes the eight algorithms in `static/js/wavetable/extractor.js`. These algorithms convert mono [PCM](https://en.wikipedia.org/wiki/Pulse-code_modulation) audio into single-cycle [wavetables](https://en.wikipedia.org/wiki/Wavetable_synthesis) for the Elektron Digitakt II.
+This document describes the eight algorithms in `static/js/wavetable/extractor.js`. These algorithms convert mono [PCM](https://en.wikipedia.org/wiki/Pulse-code_modulation) audio—from Neural TTS ([dsp-algorithms.md](dsp-algorithms.md#5-neural-speech-synthesis)) or uploaded WAV/MP3 files—into single-cycle [wavetables](https://en.wikipedia.org/wiki/Wavetable_synthesis) for the Elektron Digitakt II.
 
 Each section explains how an algorithm works, how OLIVAW uses it, and where it came from.
 

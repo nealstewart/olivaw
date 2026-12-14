@@ -43,7 +43,7 @@ flowchart LR
 
 ## 1. Sound Sources
 
-- **Neural TTS & 256-D Voice Lab (Kokoro-82M [ONNX](https://en.wikipedia.org/wiki/Open_Neural_Network_Exchange))** — Synthesizes 24 kHz spoken audio directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU) or via the local Python ONNX server. Includes a **54-voice 5D semantic space** (Gender, Accent, Brightness/Weight, Prosodic Energy, Acoustic Rhoticity), nullspace tail-[SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes.
+- **Neural TTS & 256-D Voice Lab (Kokoro-82M [ONNX](https://en.wikipedia.org/wiki/Open_Neural_Network_Exchange))** — Synthesizes 24 kHz spoken audio directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU) or via the local Python ONNX server. Includes a **54-voice 5D semantic space** (Gender, Accent, Brightness/Weight, Prosodic Energy, Acoustic Rhoticity), nullspace tail-[SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md#5-neural-speech-synthesis) for details and references.
 - **Uploaded Audio (WAV / MP3)** — Import any vocal, spoken, or instrumental recording as raw mono PCM audio to feed the wavetable extractors.
 - **Direct Phoneme Timeline (Text → [ARPAbet](https://en.wikipedia.org/wiki/ARPABET))** — Converts text to ARPAbet phonemes with [diphthong](https://en.wikipedia.org/wiki/Diphthong) glides, [plosive](https://en.wikipedia.org/wiki/Plosive) closure/burst envelopes, and [coarticulation](https://en.wikipedia.org/wiki/Coarticulation) smoothing to drive the 7 DSP engines directly with zero inference latency.
 
@@ -62,7 +62,7 @@ Converts raw audio from **Neural TTS** or **Uploaded Audio** into 48 kHz single-
 8. **[LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding)-14 Formant** — 14th-order linear predictive all-pole vocal-tract filter resynthesis.
 
 ### Direct DSP Speech Engines (7 Formant & Physical Models)
-Synthesizes single-cycle slices directly from the **Phoneme Timeline**. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md) for algorithm details, origins, and references.
+Synthesizes single-cycle slices directly from the **Phoneme Timeline**. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md#4-dsp-synthesis-algorithms) for algorithm details, origins, and references.
 
 1. **Formant Additive (Klatt)** — Clean, intelligible harmonic vocal-tract model with smooth zero-phase alignment.
 2. **FOF Glottal Pulse (VOSIM)** — Time-domain damped formant bursts triggered at glottal closure for warm, singing-synth resonance.
