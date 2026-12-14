@@ -189,7 +189,7 @@ export function conditionFrame(buf, targetAmp) {
   }
 
   // 3. Soft edge taper at the extreme 2 samples to guarantee exact 0.0 boundary continuity
-  buf[0] *= 0.0;
+  buf[0] = 0;
   buf[1] *= DSP_HELPER_CFG.edgeTaperSecondSample;
   buf[N - 1] *= DSP_HELPER_CFG.edgeTaperLastSample;
 
@@ -278,14 +278,14 @@ export function resamplePeriodic(src, targetLen, stairMix = 0) {
   });
 }
 
-/** Design a constant-peak-gain biquad bandpass filter at `fc` Hz with quality factor `q`. */
+/** Design a constant-0 dB-peak-gain RBJ biquad bandpass filter at `fc` Hz with quality factor `q`. */
 export function designBandpassBiquad(fc, q, gain, sampleRate) {
   const w0 = (TWO_PI * fc) / sampleRate;
   const alpha = Math.sin(w0) / (2 * q);
   const a0 = 1 + alpha;
   return {
-    b0: (alpha * q) / a0,
-    b2: (-alpha * q) / a0,
+    b0: alpha / a0,
+    b2: -alpha / a0,
     a1: (-2 * Math.cos(w0)) / a0,
     a2: (1 - alpha) / a0,
     x1: 0, x2: 0, y1: 0, y2: 0,

@@ -13,11 +13,19 @@ import {
   it,
 } from './test-harness.js';
 import {
+  PHONEMES,
   textToPhonemes,
   parsePhonemeString,
   formatPhonemeString,
 } from '../phonemes.js';
 import { ALGORITHMS, generateSpeechWavetable } from '../speech-dsp.js';
+import { SYNTH_ALGORITHMS } from '../dsp/algorithms.js';
+import { SAMPLE_RATE } from '../dsp/constants.js';
+import {
+  designBandpassBiquad,
+  formantAutocorrelation,
+  levinsonDurbinReflections,
+} from '../dsp/helpers.js';
 import {
   computeEmbeddingPreview,
   compareEmbeddings,
@@ -63,6 +71,119 @@ describe('speech-dsp synthetic wavetable generation', () => {
       }
       assert(peak > 0.1 && peak <= 1.0001, `expected normalized peak in (0.1, 1.0], got ${peak}`);
     }
+  });
+
+  it('verifies spectral formant tracking, fricative contrast, formant shift, and boundary invariants across all 7 algorithms', () => {
+    const N = 734; // C-2 @ 48 kHz (~65.4 Hz)
+    const f0 = SAMPLE_RATE / N;
+    const baseParams = { formantShift: 0, brightness: 0.5, consonantGrit: 0.5 };
+
+    const harmonicSpectrum = (buf, maxH = 100) => {
+      const mags = new Float64Array(maxH + 1);
+      for (let h = 1; h <= maxH; h++) {
+        let re = 0;
+        let im = 0;
+        const w = (2 * Math.PI * h) / buf.length;
+        for (let n = 0; n < buf.length; n++) {
+          re += buf[n] * Math.cos(w * n);
+          im -= buf[n] * Math.sin(w * n);
+        }
+        mags[h] = Math.hypot(re, im);
+      }
+      return mags;
+    };
+
+    const peakInBandHz = (mags, loHz, hiHz) => {
+      let bestH = 1;
+      let bestMag = -1;
+      for (let h = 1; h < mags.length; h++) {
+        const hz = h * f0;
+        if (hz < loHz || hz > hiHz) continue;
+        if (mags[h] > bestMag) {
+          bestMag = mags[h];
+          bestH = h;
+        }
+      }
+      return bestH * f0;
+    };
+
+    const spectralCentroidHz = (mags) => {
+      let num = 0;
+      let den = 0;
+      for (let h = 1; h < mags.length; h++) {
+        const p = mags[h] * mags[h];
+        num += (h * f0) * p;
+        den += p;
+      }
+      return den > 0 ? num / den : 0;
+    };
+
+    const meanAbs = (buf) => {
+      let s = 0;
+      for (let i = 0; i < buf.length; i++) s += buf[i];
+      return Math.abs(s / buf.length);
+    };
+
+    for (const [id, synthFn] of Object.entries(SYNTH_ALGORITHMS)) {
+      const aa = synthFn(PHONEMES.AA, 0, N, f0, baseParams);
+      const iy = synthFn(PHONEMES.IY, 0, N, f0, baseParams);
+      const uw = synthFn(PHONEMES.UW, 0, N, f0, baseParams);
+      const ss = synthFn(PHONEMES.S,  0, N, f0, baseParams);
+
+      // 1. Click-free cycle boundary & DC rejection
+      for (const [label, buf] of [['AA', aa], ['IY', iy], ['UW', uw], ['S', ss]]) {
+        assertEqual(buf[0], 0, `${id} ${label}: buf[0] must be 0`);
+        assert(meanAbs(buf) < 0.02, `${id} ${label}: DC offset ${meanAbs(buf).toFixed(4)} too high`);
+      }
+
+      // 2. Vowel formant discrimination:
+      //    /AA/ (F1=730) has higher F1 peak than /IY/ (F1=270);
+      //    /IY/ (F2=2290) has higher F2 peak than /UW/ (F2=870).
+      const specAA = harmonicSpectrum(aa);
+      const specIY = harmonicSpectrum(iy);
+      const specUW = harmonicSpectrum(uw);
+      const specS  = harmonicSpectrum(ss);
+
+      const f1AA = peakInBandHz(specAA, 180, 1000);
+      const f1IY = peakInBandHz(specIY, 180, 1000);
+      assert(f1AA > f1IY + 120, `${id}: expected F1(/AA/)=${f1AA.toFixed(0)}Hz > F1(/IY/)=${f1IY.toFixed(0)}Hz + 120Hz`);
+
+      const f2IY = peakInBandHz(specIY, 750, 2800);
+      const f2UW = peakInBandHz(specUW, 750, 2800);
+      assert(f2IY > f2UW + 350, `${id}: expected F2(/IY/)=${f2IY.toFixed(0)}Hz > F2(/UW/)=${f2UW.toFixed(0)}Hz + 350Hz`);
+
+      // 3. Fricative /S/ must be brighter (higher spectral centroid) than dark vowel /UW/
+      const centS = spectralCentroidHz(specS);
+      const centUW = spectralCentroidHz(specUW);
+      assert(centS > centUW + 300, `${id}: expected centroid(/S/)=${centS.toFixed(0)}Hz > centroid(/UW/)=${centUW.toFixed(0)}Hz + 300Hz`);
+
+      // 4. Formant shift monotonicity (+7 st raises centroid vs -7 st on /AA/)
+      const aaDown = synthFn(PHONEMES.AA, 0, N, f0, { ...baseParams, formantShift: -7 });
+      const aaUp   = synthFn(PHONEMES.AA, 0, N, f0, { ...baseParams, formantShift: +7 });
+      const centDown = spectralCentroidHz(harmonicSpectrum(aaDown));
+      const centUp   = spectralCentroidHz(harmonicSpectrum(aaUp));
+      assert(centUp > centDown + 80, `${id}: expected +7st centroid (${centUp.toFixed(0)}Hz) > -7st (${centDown.toFixed(0)}Hz)`);
+    }
+
+    // 5. Kelly-Lochbaum reflection stability: all |k_m| < 1
+    const r = formantAutocorrelation(PHONEMES.AA.f, PHONEMES.AA.b, 0.5, 10, 96, 6000);
+    const refl = levinsonDurbinReflections(r, 10, 0.91);
+    for (let i = 0; i < refl.length; i++) {
+      assert(Math.abs(refl[i]) <= 0.9101, `KL reflection k[${i}]=${refl[i]} out of stable bounds`);
+    }
+
+    // 6. Biquad bandpass unity peak gain at center frequency fc
+    const fc = 1200;
+    const q = 8;
+    const flt = designBandpassBiquad(fc, q, 1.0, SAMPLE_RATE);
+    const w0 = (2 * Math.PI * fc) / SAMPLE_RATE;
+    // Evaluate |H(e^{jw0})| = |b0 + b2*e^{-2jw0}| / |1 + a1*e^{-jw0} + a2*e^{-2jw0}|
+    const numRe = flt.b0 + flt.b2 * Math.cos(2 * w0);
+    const numIm = -flt.b2 * Math.sin(2 * w0);
+    const denRe = 1 + flt.a1 * Math.cos(w0) + flt.a2 * Math.cos(2 * w0);
+    const denIm = -flt.a1 * Math.sin(w0) - flt.a2 * Math.sin(2 * w0);
+    const peakGain = Math.hypot(numRe, numIm) / Math.hypot(denRe, denIm);
+    assertApprox(peakGain, 1.0, 1e-3, `biquad bandpass peak gain at fc should be 1.0, got ${peakGain.toFixed(4)}`);
   });
 });
 

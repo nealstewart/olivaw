@@ -28,8 +28,7 @@ export const KL_TUBE_CFG = Object.freeze({
   glottalOpenPhase: 0.42,
   glottalReturnEnd: 0.56,
   glottalReturnAmp: -0.45,
-  glottalReflection: 0.72,
-  lipReflection: -0.68,
+  lipRadiation: 0.85,
   minNoise: 0.02,
   noiseGainBase: 0.55,
   noiseGainGrit: 0.9,
@@ -46,7 +45,7 @@ export function synthKellyLochbaum(frame, frameIdx, frameSize, f0, params) {
   const r = formantAutocorrelation(f, frame.b, params.brightness, C.tubeOrder, C.specPoints, C.specMaxHz);
   const refl = levinsonDurbinReflections(r, C.tubeOrder, C.maxReflectionK);
 
-  // Run 10-section bidirectional Kelly-Lochbaum lattice at 12 kHz (4x decimated from 48 kHz)
+  // Run 10-section all-pole Kelly-Lochbaum / Markel-Gray synthesis lattice at 12 kHz (4x decimated)
   const n12 = Math.max(C.minCycleSamples, Math.round(frameSize / C.decimationFactor));
   const total12 = n12 * C.warmupCycles;
   const captureStart = total12 - n12;
@@ -54,6 +53,7 @@ export function synthKellyLochbaum(frame, frameIdx, frameSize, f0, params) {
   const out12 = new Float32Array(n12);
   const noiseGain = frame.noise * (C.noiseGainBase + C.noiseGainGrit * params.consonantGrit);
   const returnSpan = C.glottalReturnEnd - C.glottalOpenPhase;
+  let prevTubeOut = 0;
 
   for (let i = 0; i < total12; i++) {
     const u = (i % n12) / n12;
@@ -63,16 +63,19 @@ export function synthKellyLochbaum(frame, frameIdx, frameSize, f0, params) {
       : (u < C.glottalReturnEnd ? C.glottalReturnAmp * Math.sin((Math.PI * (u - C.glottalOpenPhase)) / returnSpan) : 0);
     const noiseExc = frame.noise > C.minNoise ? (rng() * 2 - 1) * noiseGain : 0;
 
-    // 2-multiplier Kelly-Lochbaum scattering lattice
-    let fSig = glottal * frame.voiced + noiseExc + C.glottalReflection * bwd[0];
-    for (let s = 0; s < C.tubeOrder; s++) {
-      const k = refl[s];
-      const nextF = fSig - k * bwd[s + 1];
-      bwd[s] = bwd[s + 1] + k * nextF;
-      fSig = nextF;
+    // Exact all-pole synthesis lattice H(z) = 1 / A(z) traversing k[order-1..0]
+    let fSig = glottal * frame.voiced + noiseExc;
+    for (let m = C.tubeOrder - 1; m >= 0; m--) {
+      const k = refl[m];
+      fSig -= k * bwd[m];
+      bwd[m + 1] = bwd[m] + k * fSig;
     }
-    bwd[C.tubeOrder] = C.lipReflection * fSig;
-    if (i >= captureStart) out12[i - captureStart] = fSig;
+    bwd[0] = fSig;
+
+    // Lip radiation first-difference high-pass (+6 dB/oct)
+    const lipOut = fSig - C.lipRadiation * prevTubeOut;
+    prevTubeOut = fSig;
+    if (i >= captureStart) out12[i - captureStart] = lipOut;
   }
 
   // Upsample 12 kHz tube output to 48 kHz frameSize + optional crisp high-freq fricative air
