@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes the eight algorithms in `static/js/wavetable/extractor.js`. These algorithms convert mono PCM audio into single-cycle wavetables for the Elektron Digitakt II.
+This document describes the eight algorithms in `static/js/wavetable/extractor.js`. These algorithms convert mono [PCM](https://en.wikipedia.org/wiki/Pulse-code_modulation) audio into single-cycle [wavetables](https://en.wikipedia.org/wiki/Wavetable_synthesis) for the Elektron Digitakt II.
 
 Each section explains how an algorithm works, how OLIVAW uses it, and where it came from.
 
@@ -13,10 +13,10 @@ Each section explains how an algorithm works, how OLIVAW uses it, and where it c
 Before an extractor runs, OLIVAW prepares the input audio in three steps:
 
 1. OLIVAW resamples the mono audio to 48 kHz and trims silence from the start and end.
-2. OLIVAW sets 64 or 120 frame centers across the audio, either evenly or by spectral flux.
-3. At each frame center, OLIVAW measures pitch ($f_0$), voicing, RMS level, and a 14th-order LPC model.
+2. OLIVAW sets 64 or 120 frame centers across the audio, either evenly or by [spectral flux](https://en.wikipedia.org/wiki/Spectral_flux).
+3. At each frame center, OLIVAW measures [fundamental frequency](https://en.wikipedia.org/wiki/Fundamental_frequency) ($f_0$), [voicing](https://en.wikipedia.org/wiki/Voice_(phonetics)), [RMS](https://en.wikipedia.org/wiki/Root_mean_square) level, and a 14th-order [LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) model.
 
-After an extractor builds a single cycle, OLIVAW aligns the cycle phase, removes DC offset, and normalizes the full wavetable to −0.5 dBFS.
+After an extractor builds a single cycle, OLIVAW aligns the cycle [phase](https://en.wikipedia.org/wiki/Phase_(waves)), removes [DC offset](https://en.wikipedia.org/wiki/DC_bias), and normalizes the full wavetable to −0.5 [dBFS](https://en.wikipedia.org/wiki/DBFS).
 
 ---
 
@@ -25,10 +25,10 @@ After an extractor builds a single cycle, OLIVAW aligns the cycle phase, removes
 ### 3.1 WORLD (CheapTrick + Aperiodicity)
 
 **What it does**
-WORLD is a speech vocoder that splits speech into three parts: pitch ($f_0$), a smooth spectral envelope, and band aperiodicity. CheapTrick estimates the spectral envelope by removing pitch ripple from the power spectrum. Band aperiodicity measures how much noise exists in each frequency band.
+WORLD is a speech [vocoder](https://en.wikipedia.org/wiki/Vocoder) that splits speech into three parts: pitch ($f_0$), a smooth [spectral envelope](https://en.wikipedia.org/wiki/Spectral_envelope), and band aperiodicity. CheapTrick estimates the spectral envelope by removing pitch ripple from the power spectrum. Band aperiodicity measures how much noise exists in each frequency band.
 
 **How OLIVAW uses it**
-OLIVAW calculates a CheapTrick envelope, minimum phase, and six-band aperiodicity at each frame. It smooths the envelope across neighbor frames and samples the envelope at each target harmonic. For each harmonic, OLIVAW adds random phase in proportion to the band aperiodicity, then sums the cosine harmonics into one cycle.
+OLIVAW calculates a CheapTrick envelope, [minimum phase](https://en.wikipedia.org/wiki/Minimum_phase), and six-band aperiodicity at each frame. It smooths the envelope across neighbor frames and samples the envelope at each target [harmonic](https://en.wikipedia.org/wiki/Harmonic). For each harmonic, OLIVAW adds random phase in proportion to the band aperiodicity, then sums the cosine harmonics into one cycle.
 
 **Origin**
 Masanori Morise developed CheapTrick in 2015 at the University of Yamanashi in Japan. Morise, Fumiya Yokomori, and Kenji Ozawa published the full WORLD system in 2016 as a real-time vocoder for speech synthesis. Morise also published the D4C band-aperiodicity estimator in 2016.
@@ -43,10 +43,10 @@ Masanori Morise developed CheapTrick in 2015 at the University of Yamanashi in J
 ### 3.2 TD-PSOLA (True Timbre)
 
 **What it does**
-TD-PSOLA stands for Time-Domain Pitch-Synchronous Overlap-Add. It changes the pitch of speech directly in the time domain. The algorithm cuts short windowed segments centered on each pitch period and overlaps them at the new pitch period. Because it works directly on the waveform, it keeps the original vocal timbre.
+[TD-PSOLA](https://en.wikipedia.org/wiki/PSOLA) stands for Time-Domain Pitch-Synchronous Overlap-Add. It changes the pitch of speech directly in the time domain. The algorithm cuts short windowed segments centered on each pitch period and overlaps them at the new pitch period. Because it works directly on the waveform, it keeps the original vocal timbre.
 
 **How OLIVAW uses it**
-At each frame center, OLIVAW extracts a pitch-synchronous Hann-windowed grain from the padded 48 kHz audio. It warps the grain length by the formant shift ratio and overlap-adds the grain into the target cycle length. For multi-cycle slices, OLIVAW offsets each cycle center slightly to avoid robotic buzz on consonants.
+At each frame center, OLIVAW extracts a pitch-synchronous [Hann-windowed](https://en.wikipedia.org/wiki/Hann_function) grain from the padded 48 kHz audio. It warps the grain length by the [formant](https://en.wikipedia.org/wiki/Formant) shift ratio and overlap-adds the grain into the target cycle length. For multi-cycle slices, OLIVAW offsets each cycle center slightly to avoid robotic buzz on consonants.
 
 **Origin**
 Eric Moulines, Francis Charpentier, and Christian Hamon developed PSOLA and TD-PSOLA in the late 1980s at CNET in Lannion, France. They introduced it for diphone text-to-speech systems that needed fast, natural pitch and duration changes.
@@ -60,7 +60,7 @@ Eric Moulines, Francis Charpentier, and Christian Hamon developed PSOLA and TD-P
 ### 3.3 Sinusoidal Peaks (Serum)
 
 **What it does**
-Sinusoidal modeling represents a sound as a sum of sine waves with measured frequencies, amplitudes, and phases. The algorithm runs an FFT on a windowed frame, finds the strongest local spectral peaks, and rebuilds the frame from those peaks. Modern wavetable synthesizers, such as Xfer Records Serum, use this method to map audio partials onto single-cycle harmonics.
+Sinusoidal modeling ([additive synthesis](https://en.wikipedia.org/wiki/Additive_synthesis)) represents a sound as a sum of sine waves with measured frequencies, amplitudes, and phases. The algorithm runs an [FFT](https://en.wikipedia.org/wiki/Fast_Fourier_transform) on a windowed frame, finds the strongest local spectral peaks, and rebuilds the frame from those peaks. Modern wavetable synthesizers, such as Xfer Records Serum, use this method to map audio partials onto single-cycle harmonics.
 
 **How OLIVAW uses it**
 OLIVAW runs a 2048-point FFT on each frame and finds local magnitude peaks. It shifts each peak frequency by the formant shift ratio and snaps it to the nearest harmonic bin. It then sums the cosine harmonics into one cycle, using random phase on unvoiced high frequencies above 2 kHz.
@@ -76,7 +76,7 @@ Robert J. McAulay and Thomas F. Quatieri developed the Sinusoidal Model (often c
 ### 3.4 SMS (Sinusoids + Residual)
 
 **What it does**
-SMS stands for Spectral Modeling Synthesis. It splits a sound into two parts: a deterministic sinusoidal part and a stochastic residual part. The deterministic part holds the pitched tonal partials. The residual part holds the noisy breath and consonant energy that remains after the algorithm subtracts the sinusoids.
+SMS stands for Spectral Modeling Synthesis. It splits a sound into two parts: a deterministic sinusoidal part and a [stochastic](https://en.wikipedia.org/wiki/Stochastic_process) residual part. The deterministic part holds the pitched tonal partials. The residual part holds the noisy breath and consonant energy that remains after the algorithm subtracts the sinusoids.
 
 **How OLIVAW uses it**
 OLIVAW extracts spectral peaks and a smoothed residual magnitude spectrum from each 2048-point FFT frame. It snaps the tonal peaks to harmonic bins and adds them with their measured phases. It also adds the residual spectrum at each harmonic with random phase, scaled by the consonant boost control.
@@ -110,7 +110,7 @@ Yannis Stylianou, Jean Laroche, and Eric Moulines developed HNM in the mid-1990s
 ### 3.6 Schroeder Phase (Punch)
 
 **What it does**
-Schroeder phase is a formula that chooses phase angles for a multi-harmonic waveform to minimize its crest factor (the ratio of peak level to RMS level). When all harmonics start at phase zero, their peaks align and create one sharp spike with low average loudness. Schroeder phase spreads the harmonic energy evenly across the cycle so the waveform sounds loud and punchy.
+Schroeder phase is a formula that chooses phase angles for a multi-harmonic waveform to minimize its [crest factor](https://en.wikipedia.org/wiki/Crest_factor) (the ratio of peak level to RMS level). When all harmonics start at phase zero, their peaks align and create one sharp spike with low average loudness. Schroeder phase spreads the harmonic energy evenly across the cycle so the waveform sounds loud and punchy.
 
 **How OLIVAW uses it**
 OLIVAW reuses the smoothed WORLD CheapTrick spectral envelope for harmonic amplitudes. Instead of minimum phase, it sets each harmonic phase to $\phi_h = \pi h (h - 1) / H_{\max}$, where $H_{\max}$ is the harmonic count. For highly aperiodic frequencies above 2.2 kHz, OLIVAW uses random phase to keep consonants natural.
@@ -126,7 +126,7 @@ Manfred R. Schroeder published the phase formula in 1970 while working at Bell T
 ### 3.7 True Envelope (Peak Track)
 
 **What it does**
-Standard cepstral smoothing averages across harmonic peaks and the deep valleys between them, which underestimates formant heights. True Envelope fixes this bias with an iterative cepstral loop. On each pass, the algorithm takes the maximum of the log spectrum and the current cepstral curve, then smooths again until the curve hugs the tops of the harmonic peaks.
+Standard [cepstral](https://en.wikipedia.org/wiki/Cepstrum) smoothing averages across harmonic peaks and the deep valleys between them, which underestimates formant heights. True Envelope fixes this bias with an iterative cepstral loop. On each pass, the algorithm takes the maximum of the log spectrum and the current cepstral curve, then smooths again until the curve hugs the tops of the harmonic peaks.
 
 **How OLIVAW uses it**
 OLIVAW computes the True Envelope and minimum phase from a 2048-point FFT at each frame. It smooths the envelope over neighbor frames and evaluates it at each target harmonic. It adds random phase on unvoiced frequencies above 2 kHz and light phase jitter on breathy voiced frequencies above 3.4 kHz.
@@ -143,7 +143,7 @@ Satoshi Imai and Yoshiharu Abe introduced the improved cepstral envelope method 
 ### 3.8 LPC-14 Formant
 
 **What it does**
-LPC stands for Linear Predictive Coding. It models the human vocal tract as an all-pole digital filter of order $p$. Each filter pole pair corresponds to a vocal-tract resonance (formant). The algorithm finds the filter coefficients by solving the autocorrelation equations with the Levinson–Durbin recursion.
+[LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) stands for Linear Predictive Coding. It models the human vocal tract as an all-pole digital filter of order $p$. Each filter pole pair corresponds to a vocal-tract resonance (formant). The algorithm finds the filter coefficients by solving the [autocorrelation](https://en.wikipedia.org/wiki/Autocorrelation) equations with the [Levinson–Durbin recursion](https://en.wikipedia.org/wiki/Levinson_recursion).
 
 **How OLIVAW uses it**
 OLIVAW downsamples each frame to 12 kHz and computes a 14th-order LPC model ($p = 14$). At each target harmonic up to 5.8 kHz, it evaluates the all-pole filter magnitude and phase, smooths across neighbor frames, and applies a gentle high-frequency roll-off. It then sums the cosine harmonics into one cycle, using random phase on unvoiced energy above 1.8 kHz.
