@@ -74,6 +74,8 @@ Synthesizes single-cycle slices directly from the **Phoneme Timeline**. See [doc
 
 ## 3. Conditioning, Audition & Hardware Export
 
+See [docs/digitakt-ii-guide.md](docs/digitakt-ii-guide.md) for a step-by-step guide to loading and patching OLIVAW wavetables on the Elektron Digitakt II (**GRID** and **ONE SHOT** machines).
+
 - **Digitakt II-Native Formats (48 kHz, 16-bit Mono PCM `.wav`)**
   - Every frame is [DC-removed](https://en.wikipedia.org/wiki/DC_bias), phase/zero-crossing aligned for click-free scanning, and normalized to −0.5 dBFS
   - **Grid (64 slices)** — Matches Grid machine `64` slices (`LEN = 1`, `LOOP = ON`)

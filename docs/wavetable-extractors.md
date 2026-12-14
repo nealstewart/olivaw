@@ -20,6 +20,8 @@ Every OLIVAW wavetable has five core attributes:
 - **Cycles per slice**: `1×`, `2×`, or `4×` cycles per slice (multi-cycle slices reduce buzz on unvoiced consonants).
 - **Conditioning**: [DC offset](https://en.wikipedia.org/wiki/DC_bias) removed, cycle [phase](https://en.wikipedia.org/wiki/Phase_(waves)) aligned across neighbor frames for click-free scanning, and peak normalized to −0.5 [dBFS](https://en.wikipedia.org/wiki/DBFS).
 
+For step-by-step hardware patch settings on the Digitakt II, see [digitakt-ii-guide.md](digitakt-ii-guide.md).
+
 ---
 
 ## 3. Motivation
