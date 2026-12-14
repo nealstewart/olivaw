@@ -17,6 +17,9 @@ export function mulberry32(seed) {
   };
 }
 
+/** Create a frame-deterministic Mulberry32 PRNG from `{ base, stride }` and `frameIdx`. */
+export const seedRng = (seedSpec, frameIdx) => mulberry32(seedSpec.base + frameIdx * seedSpec.stride);
+
 export function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
