@@ -43,7 +43,7 @@ flowchart LR
 
 ## 1. Sound Sources
 
-- **Neural TTS & 256-D Voice Lab (Kokoro-82M [ONNX](https://en.wikipedia.org/wiki/Open_Neural_Network_Exchange))** — Synthesizes 24 kHz spoken audio directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU) or via the local Python ONNX server. Includes a **54-voice 5D semantic space** (Gender, Accent, Brightness/Weight, Prosodic Energy, Acoustic Rhoticity), nullspace tail-[SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md#5-neural-speech-synthesis) for details and references.
+- **Neural TTS & 256-D Voice Lab (Kokoro-82M [ONNX](https://en.wikipedia.org/wiki/Open_Neural_Network_Exchange))** — Synthesizes 24 kHz spoken audio directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU) or on the local Python server (`server.py` + `local_neural.py`), which runs native ONNX Runtime and is much faster than browser WASM. Includes a **54-voice 5D semantic space** (Gender, Accent, Brightness/Weight, Prosodic Energy, Acoustic Rhoticity), nullspace tail-[SVD](https://en.wikipedia.org/wiki/Singular_value_decomposition) **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md#5-neural-speech-synthesis) for details and references.
 - **Uploaded Audio (WAV / MP3)** — Import any vocal, spoken, or instrumental recording as raw mono PCM audio to feed the wavetable extractors.
 - **Direct Phoneme Timeline (Text → [ARPAbet](https://en.wikipedia.org/wiki/ARPABET))** — Converts text to ARPAbet phonemes with [diphthong](https://en.wikipedia.org/wiki/Diphthong) glides, [plosive](https://en.wikipedia.org/wiki/Plosive) closure/burst envelopes, and [coarticulation](https://en.wikipedia.org/wiki/Coarticulation) smoothing to drive the 7 DSP engines directly with zero inference latency.
 
@@ -88,6 +88,8 @@ See [docs/digitakt-ii-guide.md](docs/digitakt-ii-guide.md) for a step-by-step gu
   - One-click `.wav` download ready for **Elektron Transfer**, plus an in-app **DT2 PATCH** hardware setup card
 
 ## Quickstart (Local Server with Pixi + Python)
+
+> **Faster Neural TTS:** While the live GitHub Pages site runs Kokoro-82M entirely in browser WASM, running OLIVAW locally via the Python server executes Kokoro-82M natively through `onnxruntime` and is much faster.
 
 ```bash
 pixi run serve
