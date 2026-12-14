@@ -10,11 +10,7 @@ Each section explains how an algorithm works, how OLIVAW uses it, and where it c
 
 ## 2. Motivation
 
-Raw speech from Neural TTS or an audio recording is a continuous waveform whose pitch glides over time and whose consonants contain non-repeating noise. A wavetable synthesizer, such as the Elektron Digitakt II, expects a sequence of fixed-length single-cycle loops tuned to one root pitch (for example, 734 samples at 48 kHz for C-2). If you cut raw audio directly into fixed chunks, the wave ends do not meet cleanly, causing clicks, pitch beating, and broken formants.
-
-To turn continuous audio into a playable wavetable, OLIVAW must analyze each moment of the recording and rebuild a periodic single-cycle wave that best approximates the sound at the target root pitch. The extractor measures local pitch, voicing, loudness, and vocal-tract resonance, resynthesizes one clean cycle per slice, and aligns phase across neighbor slices so scanning stays smooth.
-
-OLIVAW includes eight extractors because each method makes a different trade-off between natural timbre, consonant clarity, formant stability, and loudness. Time-domain methods (TD-PSOLA) keep raw vocal character, spectral-envelope methods (WORLD, True Envelope, LPC-14) keep formants clean across wide pitch shifts, split-band methods (SMS, HNM) separate breath and sibilants from vowels, and Schroeder Phase maximizes loudness and punch.
+Raw speech is a continuous waveform with gliding pitch and non-repeating consonants, whereas a wavetable synthesizer expects fixed-length single-cycle loops tuned to one root pitch (such as 734 samples at 48 kHz for C-2). Slicing raw audio directly into fixed chunks creates boundary clicks, pitch beating, and broken formants. Instead, OLIVAW analyzes each moment of the audio and rebuilds a phase-aligned single cycle that best approximates that sound at the target root pitch. Eight extractors are included so you can trade off raw timbre (TD-PSOLA), clean formant stability (WORLD, True Envelope, LPC-14), consonant separation (SMS, HNM), and maximum loudness (Schroeder Phase).
 
 ---
 
