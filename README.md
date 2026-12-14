@@ -1,6 +1,6 @@
 # OLIVAW — Open Linguistic Interpolation Voice-to-Audio Wavetable
 
-Interactive speech wavetable studio that synthesizes **Elektron Digitakt II-compatible single-cycle wavetables** that simulate speech when scanned forward by an LFO.
+Interactive speech wavetable studio that produces **Elektron Digitakt II-compatible single-cycle wavetables** that simulate speech when scanned forward by an LFO.
 
 **Live web app:** https://nealstewart.github.io/olivaw/ (runs 100% client-side in browser WASM / WebGPU)
 
@@ -8,12 +8,59 @@ Interactive speech wavetable studio that synthesizes **Elektron Digitakt II-comp
 
 ![OLIVAW 256-D Neural Voice Embedding Lab](docs/screenshots/voice-lab.png)
 
-## Synthesis Engines
+## Wavetable Creation Pipeline
 
-OLIVAW combines **7 instant DSP speech synthesizers**, a **client-side Kokoro-82M neural TTS engine with a 256-D Voice Lab**, and **external audio import** feeding **8 pitch-synchronous wavetable extractors**.
+OLIVAW follows a three-stage model: **Sound Sources** produce either spoken audio (PCM) or a phoneme timeline, **Wavetable Engines & Extractors** convert that into phase-aligned single-cycle slices, and **Conditioning & Export** packages the result as a 48 kHz 16-bit mono `.wav` ready to audition or load onto hardware.
 
-### Formant & Physical Speech Synth Engines (7 DSP Models)
-Instant, deterministic phoneme-to-wavetable synthesis:
+```mermaid
+flowchart LR
+  subgraph SRC["1. Sound Sources"]
+    direction TB
+    T2["Text + 256-D Voice Lab Vector"] --> KOK["Kokoro-82M Neural TTS (24 kHz PCM)"]
+    FILE["Uploaded WAV / MP3"] --> DEC["Decoded Mono PCM"]
+    T1["Text / ARPAbet Phonemes"] --> TL["Phoneme Timeline (glides, plosives, coarticulation)"]
+  end
+
+  subgraph CONV["2. Wavetable Conversion"]
+    direction TB
+    PRE["Resample 48 kHz · Trim Silence · Frame Centers (Uniform / Flux)"] --> ANA["Pitch, Voicing & Spectral Analysis"] --> RES["8 Pitch-Synchronous Extractors"]
+    DSP["7 Direct DSP Speech Engines"]
+  end
+
+  KOK --> PRE
+  DEC --> PRE
+  TL --> DSP
+
+  subgraph OUT["3. Conditioning & Output"]
+    COND["DC Removal · Zero-Cross Align · -0.5 dBFS Norm"] --> WT["48 kHz 16-bit Mono Wavetable (64 or 120 slices × 1x/2x/4x cycles)"]
+  end
+
+  RES --> COND
+  DSP --> COND
+```
+
+## 1. Sound Sources
+
+- **Neural TTS & 256-D Voice Lab (Kokoro-82M ONNX)** — Synthesizes 24 kHz spoken audio directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU) or via the local Python ONNX server. Includes a **54-voice 5D semantic space** (Gender, Accent, Brightness/Weight, Prosodic Energy, Acoustic Rhoticity), nullspace tail-SVD **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes.
+- **Uploaded Audio (WAV / MP3)** — Import any vocal, spoken, or instrumental recording as raw mono PCM audio to feed the wavetable extractors.
+- **Direct Phoneme Timeline (Text → ARPAbet)** — Converts text to ARPAbet phonemes with diphthong glides, plosive closure/burst envelopes, and coarticulation smoothing to drive the 7 DSP engines directly with zero inference latency.
+
+## 2. Wavetable Conversion
+
+### Sample-to-Wavetable Extractors (8 Pitch-Synchronous Modes)
+Converts raw audio from **Neural TTS** or **Uploaded Audio** into 48 kHz single-cycle slices (resampled, silence-trimmed, and spaced uniformly or by spectral flux):
+
+1. **WORLD (CheapTrick + Aperiodicity)** — Clean spectral envelope + aperiodic noise resynthesis.
+2. **TD-PSOLA (True Timbre)** — Pitch-synchronous overlap-add preserving raw vocal character.
+3. **Sinusoidal Peaks (Serum)** — Peak-tracked harmonic additive resynthesis.
+4. **SMS (Sinusoids + Residual)** — Deterministic harmonic partials recombined with stochastic consonant residual.
+5. **HNM (Harmonic + Noise)** — Split-band harmonic/noise vocal modeling.
+6. **Schroeder Phase (Punch)** — Low-crest-factor phase-aligned frames for maximum loudness and punch.
+7. **True Env (Peak Track)** — Cepstral/peak-envelope tracking for natural formant contour.
+8. **LPC-14 Formant** — 14th-order linear predictive all-pole vocal-tract filter resynthesis.
+
+### Direct DSP Speech Engines (7 Formant & Physical Models)
+Synthesizes single-cycle slices directly from the **Phoneme Timeline**:
 
 1. **Formant Additive (Klatt)** — Clean, intelligible harmonic vocal-tract model with smooth zero-phase alignment.
 2. **FOF Glottal Pulse (VOSIM)** — Time-domain damped formant bursts triggered at glottal closure for warm, singing-synth resonance.
@@ -23,28 +70,14 @@ Instant, deterministic phoneme-to-wavetable synthesis:
 6. **Waldorf Microwave (8-bit PPG)** — 64-byte mirrored 128-sample sine-harmonic resynthesis quantized to 8-bit with vintage PPG/Microwave DAC grit.
 7. **Kelly-Lochbaum Tube (Physical)** — 10-section physical vocal-tract waveguide lattice excited by a Rosenberg glottal pulse for hollow, organic Bell Labs character.
 
-### Neural TTS Engine & 256-D Voice Lab (Kokoro-82M ONNX)
-- **Browser WASM / WebGPU & Local Python ONNX** — Runs directly in the browser (Q4/Q8/FP16/FP32 WASM or WebGPU), or automatically accelerates via the local Python ONNX server when run locally.
-- **54-Voice 5D Semantic Space** — Blend and extrapolate across US/UK/World voices along Gender, Accent, Brightness/Weight, Prosodic Energy, and Acoustic Rhoticity (F3 curl), plus nullspace tail-SVD **Alien Mutate**, **Metallic Ring**, **Prosody Carrier**, **Slur/Mumble** regimes, and 6 dialect/R-articulation modes.
-
-### Sample-to-Wavetable Extractors (Neural TTS & Uploaded WAV/MP3)
-Convert synthesized neural speech or any uploaded audio file into 48 kHz Digitakt II single-cycle slices using 8 pitch-synchronous extractors:
-- **WORLD (CheapTrick + Aperiodicity)** — Clean spectral envelope + aperiodic noise resynthesis.
-- **TD-PSOLA (True Timbre)** — Pitch-synchronous overlap-add preserving raw vocal character.
-- **Sinusoidal Peaks (Serum)** — Peak-tracked harmonic additive resynthesis.
-- **SMS (Sinusoids + Residual)** — Deterministic harmonic partials recombined with stochastic consonant residual.
-- **HNM (Harmonic + Noise)** — Split-band harmonic/noise vocal modeling.
-- **Schroeder Phase (Punch)** — Low-crest-factor phase-aligned frames for maximum loudness and punch.
-- **True Env (Peak Track)** — Cepstral/peak-envelope tracking for natural formant contour.
-- **LPC-14 Formant** — 14th-order linear predictive all-pole vocal-tract filter resynthesis.
-
-## Digitakt II Export & Studio Features
+## 3. Conditioning, Audition & Hardware Export
 
 - **Digitakt II-Native Formats (48 kHz, 16-bit Mono PCM `.wav`)**
+  - Every frame is DC-removed, phase/zero-crossing aligned for click-free scanning, and normalized to `-0.5 dBFS`
   - **Grid (64 slices)** — Matches Grid machine `64` slices (`LEN = 1`, `LOOP = ON`)
   - **One Shot (120 frames)** — Matches `STA`/`LEN` `0.00–120.00` (`LEN = 1.00`, `PLAY = FWD.L`)
   - **Root Tuning & Multi-Cycle**: C-2 (`734` samples/frame), C-3 (`367` samples/frame), or F-1 (`1024` samples/frame), with `1×`/`2×`/`4×` cycles per slice
-- **Browser Previewer, Dual LFOs & XY Pattern Sequencer**
+- **Browser Audition & Pattern Sequencer**
   - Authentic stepped single-cycle `AudioWorklet` playback (with optional Smooth Morph toggle), SVF filter, and ADSR amp envelope
   - **LFO 1 defaults to One-Shot (`ONE`) upward `RAMP` → Wavetable Position** so every trig speaks forward
   - 8/16/32-step XY pattern sequencer with per-step pitch and Start Offset p-locks, 2-octave keyboard, scrubbable wavetable spectrogram, and live oscilloscope
