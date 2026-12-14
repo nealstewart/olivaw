@@ -8,13 +8,27 @@ Each section explains how an algorithm works, how OLIVAW uses it, and where it c
 
 ---
 
-## 2. Motivation
+## 2. What a Wavetable Is
+
+A [wavetable](https://en.wikipedia.org/wiki/Wavetable_synthesis) is a sequence of short, single-cycle waveforms stored back-to-back in one audio file. A synthesizer loops one cycle at a time to play any musical pitch and scans through the sequence (usually with an [LFO](https://en.wikipedia.org/wiki/Low-frequency_oscillation)) so the timbre evolves over time—in OLIVAW, turning a sequence of vocal slices into speech.
+
+Every OLIVAW wavetable has five core attributes:
+
+- **Audio format**: 48 kHz, 16-bit mono PCM `.wav`.
+- **Slice count**: `64` slices (Digitakt II Grid machine) or `120` frames (Digitakt II One-Shot `STA`/`LEN` `0–120`).
+- **Frame size (root pitch)**: samples per cycle—`734` (C-2, 65.4 Hz), `367` (C-3, 130.8 Hz), or `1024` (F-1, 46.9 Hz).
+- **Cycles per slice**: `1×`, `2×`, or `4×` cycles per slice (multi-cycle slices reduce buzz on unvoiced consonants).
+- **Conditioning**: [DC offset](https://en.wikipedia.org/wiki/DC_bias) removed, cycle [phase](https://en.wikipedia.org/wiki/Phase_(waves)) aligned across neighbor frames for click-free scanning, and peak normalized to −0.5 [dBFS](https://en.wikipedia.org/wiki/DBFS).
+
+---
+
+## 3. Motivation
 
 Raw speech is a continuous waveform with gliding pitch and non-repeating consonants, whereas a wavetable synthesizer expects fixed-length single-cycle loops tuned to one root pitch (such as 734 samples at 48 kHz for C-2). Slicing raw audio directly into fixed chunks creates boundary clicks, pitch beating, and broken formants. Instead, OLIVAW analyzes each moment of the audio and rebuilds a phase-aligned single cycle that best approximates that sound at the target root pitch. Eight extractors are included so you can trade off raw timbre (TD-PSOLA), clean formant stability (WORLD, True Envelope, LPC-14), consonant separation (SMS, HNM), and maximum loudness (Schroeder Phase).
 
 ---
 
-## 3. Shared Preparation Steps
+## 4. Shared Preparation Steps
 
 Before an extractor runs, OLIVAW prepares the input audio in three steps:
 
@@ -22,13 +36,13 @@ Before an extractor runs, OLIVAW prepares the input audio in three steps:
 2. OLIVAW sets 64 or 120 frame centers across the audio, either evenly or by [spectral flux](https://en.wikipedia.org/wiki/Spectral_flux).
 3. At each frame center, OLIVAW measures [fundamental frequency](https://en.wikipedia.org/wiki/Fundamental_frequency) ($f_0$), [voicing](https://en.wikipedia.org/wiki/Voice_(phonetics)), [RMS](https://en.wikipedia.org/wiki/Root_mean_square) level, and a 14th-order [LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) model.
 
-After an extractor builds a single cycle, OLIVAW aligns the cycle [phase](https://en.wikipedia.org/wiki/Phase_(waves)), removes [DC offset](https://en.wikipedia.org/wiki/DC_bias), and normalizes the full wavetable to −0.5 [dBFS](https://en.wikipedia.org/wiki/DBFS).
+After an extractor builds a single cycle, OLIVAW aligns the cycle phase, removes DC offset, and normalizes the full wavetable to −0.5 dBFS.
 
 ---
 
-## 4. Extractor Algorithms
+## 5. Extractor Algorithms
 
-### 4.1 WORLD (CheapTrick + Aperiodicity)
+### 5.1 WORLD (CheapTrick + Aperiodicity)
 
 **What it does**
 WORLD is a speech [vocoder](https://en.wikipedia.org/wiki/Vocoder) that splits speech into three parts: pitch ($f_0$), a smooth [spectral envelope](https://en.wikipedia.org/wiki/Spectral_envelope), and band aperiodicity. CheapTrick estimates the spectral envelope by removing pitch ripple from the power spectrum. Band aperiodicity measures how much noise exists in each frequency band.
@@ -46,7 +60,7 @@ Masanori Morise developed CheapTrick in 2015 at the University of Yamanashi in J
 
 ---
 
-### 4.2 TD-PSOLA (True Timbre)
+### 5.2 TD-PSOLA (True Timbre)
 
 **What it does**
 [TD-PSOLA](https://en.wikipedia.org/wiki/PSOLA) stands for Time-Domain Pitch-Synchronous Overlap-Add. It changes the pitch of speech directly in the time domain. The algorithm cuts short windowed segments centered on each pitch period and overlaps them at the new pitch period. Because it works directly on the waveform, it keeps the original vocal timbre.
@@ -63,7 +77,7 @@ Eric Moulines, Francis Charpentier, and Christian Hamon developed PSOLA and TD-P
 
 ---
 
-### 4.3 Sinusoidal Peaks (Serum)
+### 5.3 Sinusoidal Peaks (Serum)
 
 **What it does**
 Sinusoidal modeling ([additive synthesis](https://en.wikipedia.org/wiki/Additive_synthesis)) represents a sound as a sum of sine waves with measured frequencies, amplitudes, and phases. The algorithm runs an [FFT](https://en.wikipedia.org/wiki/Fast_Fourier_transform) on a windowed frame, finds the strongest local spectral peaks, and rebuilds the frame from those peaks. Modern wavetable synthesizers, such as Xfer Records Serum, use this method to map audio partials onto single-cycle harmonics.
@@ -79,7 +93,7 @@ Robert J. McAulay and Thomas F. Quatieri developed the Sinusoidal Model (often c
 
 ---
 
-### 4.4 SMS (Sinusoids + Residual)
+### 5.4 SMS (Sinusoids + Residual)
 
 **What it does**
 SMS stands for Spectral Modeling Synthesis. It splits a sound into two parts: a deterministic sinusoidal part and a [stochastic](https://en.wikipedia.org/wiki/Stochastic_process) residual part. The deterministic part holds the pitched tonal partials. The residual part holds the noisy breath and consonant energy that remains after the algorithm subtracts the sinusoids.
@@ -96,7 +110,7 @@ Xavier Serra and Julius O. Smith III developed SMS in 1989 and 1990 at CCRMA, St
 
 ---
 
-### 4.5 HNM (Harmonic + Noise)
+### 5.5 HNM (Harmonic + Noise)
 
 **What it does**
 HNM stands for Harmonic plus Noise Model. It splits the frequency spectrum into two bands at a maximum voiced frequency ($F_m$). Below $F_m$, the model represents speech as clean pitch-locked harmonics. Above $F_m$, the model represents speech as random-phase noise.
@@ -113,7 +127,7 @@ Yannis Stylianou, Jean Laroche, and Eric Moulines developed HNM in the mid-1990s
 
 ---
 
-### 4.6 Schroeder Phase (Punch)
+### 5.6 Schroeder Phase (Punch)
 
 **What it does**
 Schroeder phase is a formula that chooses phase angles for a multi-harmonic waveform to minimize its [crest factor](https://en.wikipedia.org/wiki/Crest_factor) (the ratio of peak level to RMS level). When all harmonics start at phase zero, their peaks align and create one sharp spike with low average loudness. Schroeder phase spreads the harmonic energy evenly across the cycle so the waveform sounds loud and punchy.
@@ -129,7 +143,7 @@ Manfred R. Schroeder published the phase formula in 1970 while working at Bell T
 
 ---
 
-### 4.7 True Envelope (Peak Track)
+### 5.7 True Envelope (Peak Track)
 
 **What it does**
 Standard [cepstral](https://en.wikipedia.org/wiki/Cepstrum) smoothing averages across harmonic peaks and the deep valleys between them, which underestimates formant heights. True Envelope fixes this bias with an iterative cepstral loop. On each pass, the algorithm takes the maximum of the log spectrum and the current cepstral curve, then smooths again until the curve hugs the tops of the harmonic peaks.
@@ -146,7 +160,7 @@ Satoshi Imai and Yoshiharu Abe introduced the improved cepstral envelope method 
 
 ---
 
-### 4.8 LPC-14 Formant
+### 5.8 LPC-14 Formant
 
 **What it does**
 [LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) stands for Linear Predictive Coding. It models the human vocal tract as an all-pole digital filter of order $p$. Each filter pole pair corresponds to a vocal-tract resonance (formant). The algorithm finds the filter coefficients by solving the [autocorrelation](https://en.wikipedia.org/wiki/Autocorrelation) equations with the [Levinson–Durbin recursion](https://en.wikipedia.org/wiki/Levinson_recursion).
