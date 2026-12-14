@@ -10,7 +10,9 @@ Interactive speech wavetable studio that produces **Elektron Digitakt II-compati
 
 ## Wavetable Creation Pipeline
 
-OLIVAW follows a three-stage model: **Sound Sources** produce either spoken audio (PCM) or a phoneme timeline, **Wavetable Engines & Extractors** convert that into phase-aligned single-cycle slices, and **Conditioning & Export** packages the result as a 48 kHz 16-bit mono `.wav` ready to audition or load onto hardware.
+OLIVAW follows a three-stage model: **Sound Sources** produce either spoken audio (PCM) or a phoneme timeline, **Wavetable Conversion** turns that into phase-aligned single-cycle slices, and **Conditioning & Output** packages the result as a 48 kHz 16-bit mono `.wav`.
+
+> **Why two conversion paths?** **Neural TTS** and **Uploaded Audio** both produce continuous PCM audio, so they run through the exact same pitch-synchronous extractor (`static/js/wavetable/extractor.js`). The **7 Direct DSP Engines** (`static/js/dsp/algorithms/`) instead synthesize single-cycle slices straight from the phoneme/formant timeline without an intermediate audio recording. Both paths converge on the same cycle conditioning and `-0.5 dBFS` normalization.
 
 ```mermaid
 flowchart LR
@@ -92,3 +94,12 @@ pixi run serve
 Then open **http://127.0.0.1:8080** in your browser.
 
 (You can also run directly with Python 3.11+: `python server.py`.)
+
+## Project Layout
+
+- `static/js/dsp/algorithms/` — 7 direct speech-to-wavetable engines (one file per engine with local constants)
+- `static/js/dsp/` — shared DSP constants (`constants.js`) and cycle/filter/LPC primitives (`helpers.js`)
+- `static/js/wavetable/` — pitch-synchronous sample-to-wavetable extractor (`extractor.js`, 8 modes) and FFT/pitch/LPC/WORLD analysis (`dsp-analysis.js`), shared by Neural TTS and uploaded audio
+- `static/js/neural/` — Kokoro-82M WASM/local runtime (`kokoro-runtime.js`) and 256-D Voice Lab embedding math (`embedding.js`)
+- `static/js/math/` — zero-copy `Vec`/`Mat` linear algebra (`linalg.js`) and 3D rotation utilities (`mat3.js`)
+- `static/js/worklet.js`, `audio-engine.js`, `wav-export.js` — browser audition synth, LFOs/filter/ADSR, and 48 kHz 16-bit `.wav` export
