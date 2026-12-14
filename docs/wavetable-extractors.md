@@ -8,7 +8,17 @@ Each section explains how an algorithm works, how OLIVAW uses it, and where it c
 
 ---
 
-## 2. Shared Preparation Steps
+## 2. Motivation
+
+Raw speech from Neural TTS or an audio recording is a continuous waveform whose pitch glides over time and whose consonants contain non-repeating noise. A wavetable synthesizer, such as the Elektron Digitakt II, expects a sequence of fixed-length single-cycle loops tuned to one root pitch (for example, 734 samples at 48 kHz for C-2). If you cut raw audio directly into fixed chunks, the wave ends do not meet cleanly, causing clicks, pitch beating, and broken formants.
+
+To turn continuous audio into a playable wavetable, OLIVAW must analyze each moment of the recording and rebuild a periodic single-cycle wave that best approximates the sound at the target root pitch. The extractor measures local pitch, voicing, loudness, and vocal-tract resonance, resynthesizes one clean cycle per slice, and aligns phase across neighbor slices so scanning stays smooth.
+
+OLIVAW includes eight extractors because each method makes a different trade-off between natural timbre, consonant clarity, formant stability, and loudness. Time-domain methods (TD-PSOLA) keep raw vocal character, spectral-envelope methods (WORLD, True Envelope, LPC-14) keep formants clean across wide pitch shifts, split-band methods (SMS, HNM) separate breath and sibilants from vowels, and Schroeder Phase maximizes loudness and punch.
+
+---
+
+## 3. Shared Preparation Steps
 
 Before an extractor runs, OLIVAW prepares the input audio in three steps:
 
@@ -20,9 +30,9 @@ After an extractor builds a single cycle, OLIVAW aligns the cycle [phase](https:
 
 ---
 
-## 3. Extractor Algorithms
+## 4. Extractor Algorithms
 
-### 3.1 WORLD (CheapTrick + Aperiodicity)
+### 4.1 WORLD (CheapTrick + Aperiodicity)
 
 **What it does**
 WORLD is a speech [vocoder](https://en.wikipedia.org/wiki/Vocoder) that splits speech into three parts: pitch ($f_0$), a smooth [spectral envelope](https://en.wikipedia.org/wiki/Spectral_envelope), and band aperiodicity. CheapTrick estimates the spectral envelope by removing pitch ripple from the power spectrum. Band aperiodicity measures how much noise exists in each frequency band.
@@ -40,7 +50,7 @@ Masanori Morise developed CheapTrick in 2015 at the University of Yamanashi in J
 
 ---
 
-### 3.2 TD-PSOLA (True Timbre)
+### 4.2 TD-PSOLA (True Timbre)
 
 **What it does**
 [TD-PSOLA](https://en.wikipedia.org/wiki/PSOLA) stands for Time-Domain Pitch-Synchronous Overlap-Add. It changes the pitch of speech directly in the time domain. The algorithm cuts short windowed segments centered on each pitch period and overlaps them at the new pitch period. Because it works directly on the waveform, it keeps the original vocal timbre.
@@ -57,7 +67,7 @@ Eric Moulines, Francis Charpentier, and Christian Hamon developed PSOLA and TD-P
 
 ---
 
-### 3.3 Sinusoidal Peaks (Serum)
+### 4.3 Sinusoidal Peaks (Serum)
 
 **What it does**
 Sinusoidal modeling ([additive synthesis](https://en.wikipedia.org/wiki/Additive_synthesis)) represents a sound as a sum of sine waves with measured frequencies, amplitudes, and phases. The algorithm runs an [FFT](https://en.wikipedia.org/wiki/Fast_Fourier_transform) on a windowed frame, finds the strongest local spectral peaks, and rebuilds the frame from those peaks. Modern wavetable synthesizers, such as Xfer Records Serum, use this method to map audio partials onto single-cycle harmonics.
@@ -73,7 +83,7 @@ Robert J. McAulay and Thomas F. Quatieri developed the Sinusoidal Model (often c
 
 ---
 
-### 3.4 SMS (Sinusoids + Residual)
+### 4.4 SMS (Sinusoids + Residual)
 
 **What it does**
 SMS stands for Spectral Modeling Synthesis. It splits a sound into two parts: a deterministic sinusoidal part and a [stochastic](https://en.wikipedia.org/wiki/Stochastic_process) residual part. The deterministic part holds the pitched tonal partials. The residual part holds the noisy breath and consonant energy that remains after the algorithm subtracts the sinusoids.
@@ -90,7 +100,7 @@ Xavier Serra and Julius O. Smith III developed SMS in 1989 and 1990 at CCRMA, St
 
 ---
 
-### 3.5 HNM (Harmonic + Noise)
+### 4.5 HNM (Harmonic + Noise)
 
 **What it does**
 HNM stands for Harmonic plus Noise Model. It splits the frequency spectrum into two bands at a maximum voiced frequency ($F_m$). Below $F_m$, the model represents speech as clean pitch-locked harmonics. Above $F_m$, the model represents speech as random-phase noise.
@@ -107,7 +117,7 @@ Yannis Stylianou, Jean Laroche, and Eric Moulines developed HNM in the mid-1990s
 
 ---
 
-### 3.6 Schroeder Phase (Punch)
+### 4.6 Schroeder Phase (Punch)
 
 **What it does**
 Schroeder phase is a formula that chooses phase angles for a multi-harmonic waveform to minimize its [crest factor](https://en.wikipedia.org/wiki/Crest_factor) (the ratio of peak level to RMS level). When all harmonics start at phase zero, their peaks align and create one sharp spike with low average loudness. Schroeder phase spreads the harmonic energy evenly across the cycle so the waveform sounds loud and punchy.
@@ -123,7 +133,7 @@ Manfred R. Schroeder published the phase formula in 1970 while working at Bell T
 
 ---
 
-### 3.7 True Envelope (Peak Track)
+### 4.7 True Envelope (Peak Track)
 
 **What it does**
 Standard [cepstral](https://en.wikipedia.org/wiki/Cepstrum) smoothing averages across harmonic peaks and the deep valleys between them, which underestimates formant heights. True Envelope fixes this bias with an iterative cepstral loop. On each pass, the algorithm takes the maximum of the log spectrum and the current cepstral curve, then smooths again until the curve hugs the tops of the harmonic peaks.
@@ -140,7 +150,7 @@ Satoshi Imai and Yoshiharu Abe introduced the improved cepstral envelope method 
 
 ---
 
-### 3.8 LPC-14 Formant
+### 4.8 LPC-14 Formant
 
 **What it does**
 [LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) stands for Linear Predictive Coding. It models the human vocal tract as an all-pole digital filter of order $p$. Each filter pole pair corresponds to a vocal-tract resonance (formant). The algorithm finds the filter coefficients by solving the [autocorrelation](https://en.wikipedia.org/wiki/Autocorrelation) equations with the [Levinson–Durbin recursion](https://en.wikipedia.org/wiki/Levinson_recursion).
