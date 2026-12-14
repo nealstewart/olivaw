@@ -238,6 +238,21 @@ export function addHarmonic(buf, harmonic, amp, phase = 0, period = buf.length) 
   }
 }
 
+/** Accumulate a single cosine harmonic into `buf` via fast rotation recurrence: `buf[n] += amp * cos(2π * h * n / N + phase)`. */
+export function addCosineHarmonic(buf, harmonic, amp, phase = 0) {
+  const w = (TWO_PI * harmonic) / buf.length;
+  const cw = Math.cos(w);
+  const sw = Math.sin(w);
+  let c = amp * Math.cos(phase);
+  let s = amp * Math.sin(phase);
+  for (let n = 0; n < buf.length; n++) {
+    buf[n] += c;
+    const cNext = c * cw - s * sw;
+    s = s * cw + c * sw;
+    c = cNext;
+  }
+}
+
 /** Maximum absolute sample value in `buf`. */
 export function peakAbs(buf) {
   let peak = 0;
@@ -246,6 +261,16 @@ export function peakAbs(buf) {
     if (a > peak) peak = a;
   }
   return peak;
+}
+
+/** Global peak normalization to `targetPeak` (default -0.5 dBFS = 0.944) preserving relative dynamics. */
+export function normalizeWavetablePeak(data, targetPeak = 0.944) {
+  const globalPeak = peakAbs(data);
+  if (globalPeak > 1e-6) {
+    const gain = targetPeak / globalPeak;
+    for (let i = 0; i < data.length; i++) data[i] *= gain;
+  }
+  return data;
 }
 
 /** Rotate a periodic cycle buffer to start at its nearest rising zero-crossing. */

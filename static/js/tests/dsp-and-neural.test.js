@@ -266,7 +266,7 @@ describe('neural-wt 256-D embedding synthesis & pitch-synchronous wavetable extr
       pcm[i] = 0.6 * Math.sin(2 * Math.PI * f0 * t) + 0.25 * Math.sin(2 * Math.PI * 3 * f0 * t);
     }
 
-    for (const mode of ['world', 'tdpsola', 'sinusoidal', 'schroeder', 'spectral']) {
+    for (const mode of ['world', 'tdpsola', 'sinusoidal', 'sms', 'hnm', 'schroeder', 'natural', 'spectral']) {
       const wt = extractSpeechWavetable({
         pcm,
         sr,

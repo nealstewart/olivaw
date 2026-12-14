@@ -18,7 +18,7 @@ export {
   projectEmbeddings2D,
 } from './neural/embedding.js';
 
-export { extractSpeechWavetable } from './neural/wt-extractor.js';
+export { extractSpeechWavetable } from './wavetable/extractor.js';
 
 export {
   probeLocalNeuralServer,

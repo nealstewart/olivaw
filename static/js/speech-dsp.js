@@ -7,7 +7,7 @@
  */
 
 import { SAMPLE_RATE, ALGORITHMS } from './dsp/constants.js';
-import { buildFrameTimeline } from './dsp/helpers.js';
+import { buildFrameTimeline, normalizeWavetablePeak } from './dsp/helpers.js';
 import { SYNTH_ALGORITHMS, synthFormantAdditive } from './dsp/algorithms.js';
 
 export { SAMPLE_RATE, ALGORITHMS };
@@ -49,17 +49,7 @@ export function generateSpeechWavetable({
   }
 
   // Global peak normalization to -0.5 dBFS (0.944) preserving relative speech dynamics
-  let globalPeak = 0;
-  for (let i = 0; i < data.length; i++) {
-    const a = Math.abs(data[i]);
-    if (a > globalPeak) globalPeak = a;
-  }
-  if (globalPeak > 1e-6) {
-    const gain = 0.944 / globalPeak;
-    for (let i = 0; i < data.length; i++) {
-      data[i] *= gain;
-    }
-  }
+  normalizeWavetablePeak(data);
 
   return {
     data,

@@ -5,7 +5,7 @@
 
 import { MODEL_ID, KOKORO_CDN_URL, STYLE_DIM, NEURAL_VOICES } from './config.js';
 import { fetchVoiceBin, buildUnifiedStyleVector } from './embedding.js';
-import { extractSpeechWavetable } from './wt-extractor.js';
+import { extractSpeechWavetable } from '../wavetable/extractor.js';
 
 let localServerProbePromise = null;
 let localServerInfo = null;
