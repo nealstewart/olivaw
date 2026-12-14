@@ -62,9 +62,11 @@ export function synthWaldorfPpg(frame, frameIdx, frameSize, f0, params) {
     const mag = voicedMag + noiseMag;
     if (mag < C.minHarmonicMag) continue;
 
-    // Alternating/random sign on noise-dominated harmonics preserves mirror symmetry while adding metallic grit
+    // Alternating/random sign on noise-dominated harmonics preserves mirror symmetry while adding metallic grit.
+    // Half-sample phase offset (+0.5 sample) makes wave[127 - n] === -wave[n] exact for every harmonic h = 1..63.
     const sign = noiseMag > voicedMag && rng() > 0.5 ? -1 : 1;
-    addHarmonic(halfWave, h, sign * mag, 0, C.tableSize);
+    const halfSamplePhase = (Math.PI * h) / C.tableSize;
+    addHarmonic(halfWave, h, sign * mag, halfSamplePhase, C.tableSize);
   }
 
   // Quantize 64-byte half-wave (8-bit -> 6-bit with grit) and mirror into 128-sample PPG wave

@@ -184,6 +184,20 @@ describe('speech-dsp synthetic wavetable generation', () => {
     const denIm = -flt.a1 * Math.sin(w0) - flt.a2 * Math.sin(2 * w0);
     const peakGain = Math.hypot(numRe, numIm) / Math.hypot(denRe, denIm);
     assertApprox(peakGain, 1.0, 1e-3, `biquad bandpass peak gain at fc should be 1.0, got ${peakGain.toFixed(4)}`);
+
+    // 7. Waldorf PPG half-sample mirror symmetry: sin(2πh(n+0.5)/128) satisfies wave[127-n] === -wave[n]
+    //    so a high harmonic (h=40) mirrored into 128 samples has zero splice leakage into adjacent bins
+    const ppgHalf = new Float32Array(64);
+    const hTest = 40;
+    for (let n = 0; n < 64; n++) ppgHalf[n] = Math.sin((2 * Math.PI * hTest * (n + 0.5)) / 128);
+    const ppgFull = new Float32Array(128);
+    for (let n = 0; n < 64; n++) {
+      ppgFull[n] = ppgHalf[n];
+      ppgFull[127 - n] = -ppgHalf[n];
+    }
+    const ppgSpec = harmonicSpectrum(ppgFull, 60);
+    assert(ppgSpec[hTest] > 60, `PPG h=${hTest} bin should retain full amplitude`);
+    assert(ppgSpec[hTest - 1] < 1e-4 && ppgSpec[hTest + 1] < 1e-4, 'PPG mirror splice must not leak into adjacent harmonics');
   });
 });
 
