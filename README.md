@@ -50,7 +50,7 @@ flowchart LR
 ## 2. Wavetable Conversion
 
 ### Sample-to-Wavetable Extractors (8 Pitch-Synchronous Modes)
-Converts raw audio from **Neural TTS** or **Uploaded Audio** into 48 kHz single-cycle slices (resampled, silence-trimmed, and spaced uniformly or by spectral flux):
+Converts raw audio from **Neural TTS** or **Uploaded Audio** into 48 kHz single-cycle slices (resampled, silence-trimmed, and spaced uniformly or by spectral flux). See [docs/wavetable-extractors.md](docs/wavetable-extractors.md) for algorithm details, origins, and references.
 
 1. **WORLD (CheapTrick + Aperiodicity)** — Clean spectral envelope + aperiodic noise resynthesis.
 2. **TD-PSOLA (True Timbre)** — Pitch-synchronous overlap-add preserving raw vocal character.
@@ -62,7 +62,7 @@ Converts raw audio from **Neural TTS** or **Uploaded Audio** into 48 kHz single-
 8. **LPC-14 Formant** — 14th-order linear predictive all-pole vocal-tract filter resynthesis.
 
 ### Direct DSP Speech Engines (7 Formant & Physical Models)
-Synthesizes single-cycle slices directly from the **Phoneme Timeline**:
+Synthesizes single-cycle slices directly from the **Phoneme Timeline**. See [docs/dsp-algorithms.md](docs/dsp-algorithms.md) for algorithm details, origins, and references.
 
 1. **Formant Additive (Klatt)** — Clean, intelligible harmonic vocal-tract model with smooth zero-phase alignment.
 2. **FOF Glottal Pulse (VOSIM)** — Time-domain damped formant bursts triggered at glottal closure for warm, singing-synth resonance.

@@ -1,0 +1,145 @@
+# OLIVAW Direct DSP Speech Algorithms
+
+## 1. Purpose
+
+This document describes the seven direct DSP algorithms in `static/js/dsp/algorithms/`. These algorithms synthesize single-cycle wavetables for the Elektron Digitakt II directly from a phoneme timeline.
+
+Each section explains how an algorithm works, how OLIVAW uses it, and where it came from.
+
+---
+
+## 2. Shared Preparation Steps
+
+Before a DSP algorithm runs, OLIVAW prepares the speech timeline in three steps:
+
+1. OLIVAW converts the input text into a list of ARPAbet phonemes (`static/js/phonemes.js`).
+2. OLIVAW maps the phonemes onto 64 or 120 frames, with diphthong glides, plosive envelopes, and Gaussian coarticulation smoothing (`buildFrameTimeline` in `static/js/dsp/helpers.js`).
+3. At each frame, OLIVAW calls the selected algorithm with the frame formants, bandwidths, voicing, noise level, and root frequency ($f_0$).
+
+After an algorithm builds a single cycle, OLIVAW removes DC offset, normalizes the cycle level, tapers the cycle boundary to zero, and normalizes the full wavetable to −0.5 dBFS.
+
+---
+
+## 3. DSP Synthesis Algorithms
+
+### 3.1 Formant Additive (Klatt)
+
+**What it does**
+Formant additive synthesis models the human voice as a harmonic source filtered by vocal-tract resonances (formants). The algorithm evaluates a parallel formant magnitude response at each harmonic frequency and sums the resulting sine waves. It models unvoiced consonants by adding a band of random-phase high harmonics.
+
+**How OLIVAW uses it**
+In `formant-additive.js`, OLIVAW shifts the four formant frequencies and evaluates `formantResponse()` for each harmonic up to the Nyquist limit. It adds a Lorentzian noise band around `noiseFreq` when consonant energy is present. Voiced harmonics use zero sine phase so sample zero stays at zero, and noise-heavy harmonics use random phase.
+
+**Origin**
+Gunnar Fant established the source–filter theory of speech production in 1960. Dennis H. Klatt built on this theory at MIT in 1980 when he published the Klatt cascade and parallel formant synthesizer (later extended in KLSYN88).
+
+**References**
+- Fant, G. (1960). *Acoustic Theory of Speech Production*. Mouton, The Hague.
+- Klatt, D. H. (1980). "Software for a cascade/parallel formant synthesizer." *Journal of the Acoustical Society of America*, 67(3), 971–995.
+- Klatt, D. H., & Klatt, L. C. (1990). "Analysis, synthesis, and perception of voice quality variations among female and male talkers." *Journal of the Acoustical Society of America*, 87(2), 820–857.
+
+---
+
+### 3.2 FOF Glottal Pulse (VOSIM)
+
+**What it does**
+FOF stands for *Fonction d'Onde Formantique* (Formant Wave Function). Instead of summing harmonics in the frequency domain, FOF builds each formant directly in the time domain as a short, exponentially damped sine burst triggered once per pitch period. VOSIM (*VOice SIMulation*) uses a similar time-domain pulse-train idea.
+
+**How OLIVAW uses it**
+In `fof-glottal.js`, OLIVAW sums four parallel damped sinusoids with a raised-cosine attack skirt and exponential decay set by each formant bandwidth. It adds the decaying tail from the previous period for smooth wrap-around continuity. For consonants, OLIVAW adds a band of random-phase burst harmonics around `noiseFreq`.
+
+**Origin**
+Werner Kaegi and Stan Tempelaars introduced VOSIM at Utrecht University in 1978. Xavier Rodet developed FOF synthesis at IRCAM in Paris in the early 1980s for the CHANT singing-voice synthesizer.
+
+**References**
+- Kaegi, W., & Tempelaars, S. (1978). "VOSIM — A New Sound Synthesis System." *Journal of the Audio Engineering Society*, 26(6), 418–425.
+- Rodet, X. (1984). "Time-Domain Formant-Wave-Function Synthesis." *Computer Music Journal*, 8(3), 9–14.
+- Rodet, X., Potard, Y., & Barrière, J.-B. (1984). "The CHANT Project: From the Synthesis of the Singing Voice to Synthesis in General." *Computer Music Journal*, 8(3), 15–31.
+
+---
+
+### 3.3 Retro 8-bit (SAM / C64)
+
+**What it does**
+Early home-computer speech synthesizers ran on 8-bit CPUs with no floating-point math. They locked formant oscillators to integer multiples of the pitch period, used simple waveshapes (sine and square), and drove low-resolution 4-bit to 6-bit digital-to-analog converters. This design created the classic crunchy robotic voice of 1980s microcomputers.
+
+**How OLIVAW uses it**
+In `retro-sam.js`, OLIVAW rounds F1, F2, and F3 to integer harmonic ratios of $f_0$. It generates sine waves for F1 and F2, a square wave for F3, and shapes them with a decaying glottal envelope. For consonants, it adds stepped 1-bit LFSR noise and quantizes the output to 10–28 amplitude levels.
+
+**Origin**
+Mark Barton wrote SAM (*Software Automatic Mouth*) in 1982 for Don't Ask Software on the Atari 800, Apple II, and Commodore 64. SAM became one of the most famous software speech synthesizers of the 8-bit era.
+
+**References**
+- Barton, M. (1982). *SAM — Software Automatic Mouth*. Don't Ask Computer Software (Atari 800 / Commodore 64 / Apple II).
+- Klatt, D. H. (1987). "Review of text-to-speech conversion for English." *Journal of the Acoustical Society of America*, 82(3), 737–793.
+
+---
+
+### 3.4 Hard-Sync / PD Vocal
+
+**What it does**
+Hard-sync and Phase Distortion (PD) resonance lock formant-frequency carrier waves to the master pitch period so each cycle resets in phase. A raised-cosine window forces the waveform to zero at both ends of the cycle. This window removes the harsh sync click while keeping strong, glassy formant peaks.
+
+**How OLIVAW uses it**
+In `hardsync-fm.js`, OLIVAW drives three carrier oscillators at ratios `F1/f0`, `F2/f0`, and `F3/f0`, with phase modulation on the first two carriers controlled by `brightness`. It multiplies the sum by a raised-cosine window and a gentle decay curve. For consonants, it mixes in an inharmonic FM noise operator.
+
+**Origin**
+Hard oscillator sync came from 1970s analog synthesizers. Masami Ishibashi at Casio Computer Co. invented resonant Phase Distortion synthesis in 1984 for the Casio CZ-101 synthesizer, using a window function to shape synced resonant carriers.
+
+**References**
+- Ishibashi, M. (1987). *Electronic Musical Instrument (Phase Distortion Synthesis)*. US Patent 4,658,691 (filed 1984, Casio Computer Co.).
+- Roads, C. (1996). *The Computer Music Tutorial*. MIT Press (Chapter 6: "Waveshaping and Phase Distortion").
+
+---
+
+### 3.5 Resonant Filterbank (Talkbox)
+
+**What it does**
+A resonant filterbank sends a bright, harmonic-rich excitation wave (such as a sawtooth wave plus noise) through a parallel bank of bandpass filters tuned to the vocal formants. Running the filterbank for several pitch periods lets the filters reach steady-state resonance, just like a physical talkbox or analog vocoder.
+
+**How OLIVAW uses it**
+In `filterbank-saw.js`, OLIVAW builds a one-cycle bandlimited sawtooth plus consonant noise. It designs four constant-0 dB-peak-gain RBJ biquad bandpass filters for F1–F4, plus a fifth fricative bandpass filter when noise is high. OLIVAW runs five warmup cycles, captures the final steady-state cycle, and rotates it to a rising zero-crossing.
+
+**Origin**
+Homer Dudley pioneered parallel vocal filterbanks in 1939 at Bell Telephone Laboratories with the Voder and Channel Vocoder. Walter Lawrence built the Parametric Artificial Talker (PAT) in 1953. Robert Bristow-Johnson published the standard digital biquad EQ formulas used here in his *Audio EQ Cookbook*.
+
+**References**
+- Dudley, H. (1939). "Remaking Speech." *Journal of the Acoustical Society of America*, 11(2), 169–177.
+- Lawrence, W. (1953). "The synthesis of speech from signals which have a low information rate." In *Communication Theory* (W. Jackson, ed.), Butterworths, 460–469.
+- Bristow-Johnson, R. (2005). *Cookbook formulae for audio EQ biquad filter coefficients*. Music-DSP / W3C Web Audio reference.
+
+---
+
+### 3.6 Waldorf Microwave (8-bit PPG)
+
+**What it does**
+Classic PPG and Waldorf Microwave wavetables save memory by storing only the first 64 samples (64 bytes) of an 8-bit waveform. During playback, the hardware mirrors the second half by reversing and inverting the 64 bytes (`wave[127 - n] = -wave[n]`), making a 128-sample odd-symmetric cycle with crisp 8-bit quantization grit.
+
+**How OLIVAW uses it**
+In `waldorf-ppg.js`, OLIVAW sums up to 63 formant-weighted harmonics over 64 samples with an exact half-sample phase offset ($\pi h / 128$) so the 128-sample mirror splice has zero harmonic leakage. It quantizes the half-wave to 6–8 bits, mirrors it to 128 samples, and resamples it to the Digitakt II frame length with a vintage staircase DAC blend.
+
+**Origin**
+Wolfgang Palm invented digital wavetable synthesis at PPG (*Palm Products GmbH*) in Hamburg, Germany, releasing the PPG Wave 2 in 1981 and Wave 2.2/2.3 in 1982–1984. Waldorf Electronics released the Microwave I in 1989 using Palm's custom wavetable ASIC and the same 64-byte mirrored format.
+
+**References**
+- Palm, W. (1982). *PPG Wave 2.2 User Manual*. Palm Products GmbH, Hamburg.
+- Waldorf Electronics (1989). *Waldorf Microwave User Manual*. Waldorf Electronics GmbH.
+- Roads, C. (1996). *The Computer Music Tutorial*. MIT Press (Chapter 4: "Multiple-Wavetable Synthesis").
+
+---
+
+### 3.7 Kelly-Lochbaum Tube (Physical)
+
+**What it does**
+The Kelly-Lochbaum model simulates the human vocal tract as a chain of short cylindrical acoustic tubes connected from the glottis to the lips. At each tube junction, sound waves partially transmit forward and partially reflect backward according to a reflection coefficient $k_m$. A glottal pulse excites the tube, and lip radiation adds a +6 dB/octave high-pass boost at the output.
+
+**How OLIVAW uses it**
+In `kelly-lochbaum.js`, OLIVAW computes the autocorrelation of the target formant spectrum up to 6 kHz and solves the Levinson–Durbin recursion for 10 reflection coefficients ($|k_m| \le 0.91$). It drives a 10-section all-pole synthesis lattice at 12 kHz for five warmup cycles with a Rosenberg glottal pulse plus noise, applies a first-difference lip-radiation filter, upsamples to 48 kHz, and aligns to a rising zero-crossing.
+
+**Origin**
+John L. Kelly Jr. and Carol C. Lochbaum invented the vocal-tract lattice at Bell Telephone Laboratories in 1962 (famous for synthesizing "Daisy Bell" on an IBM 704). Aaron E. Rosenberg published the standard glottal pulse model at Bell Labs in 1971, and John D. Markel and Augustine H. Gray Jr. formalized the exact link between the lattice and LPC reflection coefficients in 1976.
+
+**References**
+- Kelly, J. L., & Lochbaum, C. C. (1962). "Speech synthesis." *Proceedings of the 4th International Congress on Acoustics*, G42, 1–4.
+- Rosenberg, A. E. (1971). "Effect of glottal pulse shape on the quality of natural vowels." *Journal of the Acoustical Society of America*, 49(2B), 583–590.
+- Markel, J. D., & Gray, A. H. (1976). *Linear Prediction of Speech*. Springer-Verlag, Berlin.
