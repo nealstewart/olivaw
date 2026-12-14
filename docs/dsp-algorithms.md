@@ -8,21 +8,31 @@ Each section explains how an algorithm works, how OLIVAW uses it, and where it c
 
 ---
 
-## 2. Shared Preparation Steps
+## 2. Background: Speech Synthesis
+
+[Speech synthesis](https://en.wikipedia.org/wiki/Speech_synthesis) began with mechanical models of the human vocal tract. Wolfgang von Kempelen built an acoustic speaking machine in 1791 using bellows, a reed, and a leather resonator. In 1939, Homer Dudley at Bell Telephone Laboratories demonstrated the Voder, the first electronic speech synthesizer played by hand on a keyboard. In 1961, John Kelly and Carol Lochbaum at Bell Labs used an IBM 704 computer to synthesize singing speech ("Daisy Bell") with a digital vocal-tract tube model.
+
+During the 1970s and 1980s, [formant](https://en.wikipedia.org/wiki/Formant) synthesizers (such as Dennis Klatt's MIT system and home-computer engines like [SAM](https://en.wikipedia.org/wiki/Software_Automatic_Mouth)) and [LPC](https://en.wikipedia.org/wiki/Linear_predictive_coding) chips (such as the Texas Instruments Speak & Spell) brought synthetic voices to labs and consumer hardware. In the 1990s and 2000s, concatenative unit-selection systems and statistical parametric [vocoders](https://en.wikipedia.org/wiki/Vocoder) made synthetic speech sound closer to human talkers. Since the late 2010s, neural speech models and neural vocoders have generated near-human speech directly from text.
+
+In broad strokes, most speech synthesizers have two parts: a front end and a back end. The front end normalizes text and converts it into a sequence of [phonemes](https://en.wikipedia.org/wiki/Phoneme), durations, and pitch targets (prosody). The back end turns that timeline into audio—either by filtering an excitation source (formant and physical models), joining recorded speech segments (concatenative models), or predicting waveforms with a neural network.
+
+---
+
+## 3. Shared Preparation Steps
 
 Before a DSP algorithm runs, OLIVAW prepares the speech timeline in three steps:
 
 1. OLIVAW converts the input text into a list of [ARPAbet](https://en.wikipedia.org/wiki/ARPABET) phonemes (`static/js/phonemes.js`).
 2. OLIVAW maps the phonemes onto 64 or 120 frames, with [diphthong](https://en.wikipedia.org/wiki/Diphthong) glides, [plosive](https://en.wikipedia.org/wiki/Plosive) envelopes, and Gaussian [coarticulation](https://en.wikipedia.org/wiki/Coarticulation) smoothing (`buildFrameTimeline` in `static/js/dsp/helpers.js`).
-3. At each frame, OLIVAW calls the selected algorithm with the frame [formants](https://en.wikipedia.org/wiki/Formant), bandwidths, [voicing](https://en.wikipedia.org/wiki/Voice_(phonetics)), noise level, and [fundamental frequency](https://en.wikipedia.org/wiki/Fundamental_frequency) ($f_0$).
+3. At each frame, OLIVAW calls the selected algorithm with the frame formants, bandwidths, [voicing](https://en.wikipedia.org/wiki/Voice_(phonetics)), noise level, and [fundamental frequency](https://en.wikipedia.org/wiki/Fundamental_frequency) ($f_0$).
 
 After an algorithm builds a single cycle, OLIVAW removes [DC offset](https://en.wikipedia.org/wiki/DC_bias), normalizes the cycle level, tapers the cycle boundary to zero, and normalizes the full wavetable to −0.5 [dBFS](https://en.wikipedia.org/wiki/DBFS).
 
 ---
 
-## 3. DSP Synthesis Algorithms
+## 4. DSP Synthesis Algorithms
 
-### 3.1 Formant Additive (Klatt)
+### 4.1 Formant Additive (Klatt)
 
 **What it does**
 Formant [additive synthesis](https://en.wikipedia.org/wiki/Additive_synthesis) models the human voice as a [harmonic](https://en.wikipedia.org/wiki/Harmonic) source filtered by vocal-tract resonances (formants). The algorithm evaluates a parallel formant magnitude response at each harmonic frequency and sums the resulting sine waves. It models unvoiced consonants by adding a band of random-phase high harmonics.
@@ -40,7 +50,7 @@ Gunnar Fant established the [source–filter model](https://en.wikipedia.org/wik
 
 ---
 
-### 3.2 FOF Glottal Pulse (VOSIM)
+### 4.2 FOF Glottal Pulse (VOSIM)
 
 **What it does**
 FOF stands for *Fonction d'Onde Formantique* (Formant Wave Function). Instead of summing harmonics in the frequency domain, FOF builds each formant directly in the time domain as a short, exponentially damped sine burst triggered once per pitch period. VOSIM (*VOice SIMulation*) uses a similar time-domain pulse-train idea.
@@ -58,7 +68,7 @@ Werner Kaegi and Stan Tempelaars introduced VOSIM at Utrecht University in 1978.
 
 ---
 
-### 3.3 Retro 8-bit (SAM / C64)
+### 4.3 Retro 8-bit (SAM / C64)
 
 **What it does**
 Early home-computer speech synthesizers ran on 8-bit CPUs with no floating-point math. They locked formant oscillators to integer multiples of the pitch period, used simple waveshapes (sine and square), and drove low-resolution 4-bit to 6-bit [digital-to-analog converters](https://en.wikipedia.org/wiki/Digital-to-analog_converter). This design created the classic crunchy robotic voice of 1980s microcomputers.
@@ -75,7 +85,7 @@ Mark Barton wrote [SAM](https://en.wikipedia.org/wiki/Software_Automatic_Mouth) 
 
 ---
 
-### 3.4 Hard-Sync / PD Vocal
+### 4.4 Hard-Sync / PD Vocal
 
 **What it does**
 [Hard oscillator sync](https://en.wikipedia.org/wiki/Oscillator_sync) and [Phase Distortion (PD) synthesis](https://en.wikipedia.org/wiki/Phase_distortion_synthesis) lock formant-frequency carrier waves to the master pitch period so each cycle resets in phase. A raised-cosine window forces the waveform to zero at both ends of the cycle. This window removes the harsh sync click while keeping strong, glassy formant peaks.
@@ -92,7 +102,7 @@ Hard oscillator sync came from 1970s analog synthesizers. Masami Ishibashi at Ca
 
 ---
 
-### 3.5 Resonant Filterbank (Talkbox)
+### 4.5 Resonant Filterbank (Talkbox)
 
 **What it does**
 A resonant filterbank sends a bright, harmonic-rich excitation wave (such as a [sawtooth wave](https://en.wikipedia.org/wiki/Sawtooth_wave) plus noise) through a parallel bank of [bandpass filters](https://en.wikipedia.org/wiki/Band-pass_filter) tuned to the vocal formants. Running the filterbank for several pitch periods lets the filters reach steady-state resonance, just like a physical talkbox or analog [vocoder](https://en.wikipedia.org/wiki/Vocoder).
@@ -110,7 +120,7 @@ Homer Dudley pioneered parallel vocal filterbanks in 1939 at Bell Telephone Labo
 
 ---
 
-### 3.6 Waldorf Microwave (8-bit PPG)
+### 4.6 Waldorf Microwave (8-bit PPG)
 
 **What it does**
 Classic [PPG Wave](https://en.wikipedia.org/wiki/PPG_Wave) and Waldorf Microwave wavetables save memory by storing only the first 64 samples (64 bytes) of an 8-bit waveform. During playback, the hardware mirrors the second half by reversing and inverting the 64 bytes (`wave[127 - n] = -wave[n]`), making a 128-sample odd-symmetric cycle with crisp 8-bit [quantization](https://en.wikipedia.org/wiki/Quantization_(signal_processing)) grit.
@@ -128,7 +138,7 @@ Wolfgang Palm invented digital wavetable synthesis at PPG (*Palm Products GmbH*)
 
 ---
 
-### 3.7 Kelly-Lochbaum Tube (Physical)
+### 4.7 Kelly-Lochbaum Tube (Physical)
 
 **What it does**
 The Kelly-Lochbaum model simulates the human vocal tract as a chain of short cylindrical acoustic tubes connected from the [glottis](https://en.wikipedia.org/wiki/Glottis) to the lips. At each tube junction, sound waves partially transmit forward and partially reflect backward according to a reflection coefficient $k_m$. A glottal pulse excites the tube, and lip radiation adds a +6 dB/octave [high-pass](https://en.wikipedia.org/wiki/High-pass_filter) boost at the output.
